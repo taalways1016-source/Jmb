@@ -1,0 +1,642 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized institute administrator record",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID of the administrator" },
+        "email": { "type": "string", "description": "Administrator email address" },
+        "name": { "type": "string", "description": "Administrator full name" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["uid", "email", "name", "createdAt"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Authenticated user portal role and account linkage",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "description": "Verified Google email" },
+        "displayName": { "type": "string", "description": "Display name" },
+        "role": { "type": "string", "enum": ["admin", "student"], "description": "Portal role" },
+        "studentId": { "type": "string", "description": "Linked student document ID" },
+        "rollNumber": { "type": "string", "description": "Linked student roll number" },
+        "username": { "type": "string", "description": "Linked student username" },
+        "isActive": { "type": "boolean", "description": "Account activation flag" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "role", "isActive", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Complete Jamiah Muhammadia Badaria student profile and account link",
+      "type": "object",
+      "properties": {
+        "studentUid": { "type": "string", "description": "Linked Firebase Auth UID or empty if unclaimed" },
+        "linkedEmail": { "type": "string", "description": "Authorized Google email for auto-linking" },
+        "name": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "username": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "level": { "type": "string" },
+        "district": { "type": "string" },
+        "dateOfBirth": { "type": "string" },
+        "admissionDate": { "type": "string" },
+        "contactNumber": { "type": "string" },
+        "address": { "type": "string" },
+        "photoBase64": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "claimTokenHash": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentUid", "name", "fatherName", "rollNumber", "username", "classId", "className", "isActive", "createdAt", "updatedAt"]
+    },
+    "AccountClaim": {
+      "title": "AccountClaim",
+      "description": "Admin-only student account credentials & claim mapping",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "username": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "accessCode": { "type": "string" },
+        "claimTokenHash": { "type": "string" },
+        "linkedEmail": { "type": "string" },
+        "studentUid": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "username", "rollNumber", "accessCode", "studentUid", "isActive", "createdAt", "updatedAt"]
+    },
+    "ClaimToken": {
+      "title": "ClaimToken",
+      "description": "One-way SHA-256 credential claim token containing no plaintext secrets or PII",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "studentUid": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentUid", "isActive", "createdAt", "updatedAt"]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Institute faculty member profile",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "qualification": { "type": "string" },
+        "subjectSpecialty": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "assignedClasses": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "qualification", "subjectSpecialty", "isActive", "createdAt", "updatedAt"]
+    },
+    "InstituteClass": {
+      "title": "InstituteClass",
+      "description": "Academic class/grade and level in Jamiah Muhammadia Badaria",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "urduName": { "type": "string" },
+        "level": { "type": "string" },
+        "section": { "type": "string" },
+        "teacherId": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "roomNumber": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "academicYear", "createdAt", "updatedAt"]
+    },
+    "Subject": {
+      "title": "Subject",
+      "description": "Academic subject assigned to a class with English and Urdu names",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "urduName": { "type": "string" },
+        "code": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "totalMarks": { "type": "number" },
+        "passingMarks": { "type": "number" },
+        "displayOrder": { "type": "number" },
+        "teacherName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "classId", "className", "totalMarks", "passingMarks", "createdAt", "updatedAt"]
+    },
+    "ExamSession": {
+      "title": "ExamSession",
+      "description": "Examination session governing roll number uniqueness and exams",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "urduTitle": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "rollPrefix": { "type": "string" },
+        "startingRollNumber": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "academicYear", "isActive", "isPublished", "createdAt", "updatedAt"]
+    },
+    "RollNumberRecord": {
+      "title": "RollNumberRecord",
+      "description": "Session-scoped globally unique roll number association to student record",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "normalizedRoll": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "rollNumber", "normalizedRoll", "studentId", "studentName", "classId", "className", "isActive", "createdAt", "updatedAt"]
+    },
+    "Attendance": {
+      "title": "Attendance",
+      "description": "Daily attendance record for a student",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "studentUid": { "type": "string" },
+        "studentName": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "date": { "type": "string" },
+        "month": { "type": "string" },
+        "status": { "type": "string", "enum": ["Present", "Absent", "Leave"] },
+        "remarks": { "type": "string" },
+        "markedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentUid", "studentName", "rollNumber", "classId", "className", "date", "month", "status", "createdAt", "updatedAt"]
+    },
+    "Fee": {
+      "title": "Fee",
+      "description": "Student fee voucher and payment history record",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "studentUid": { "type": "string" },
+        "studentName": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "className": { "type": "string" },
+        "classId": { "type": "string" },
+        "section": { "type": "string" },
+        "title": { "type": "string" },
+        "feeType": { "type": "string" },
+        "month": { "type": "string" },
+        "year": { "type": "string" },
+        "billingPeriod": { "type": "string" },
+        "voucherNumber": { "type": "string" },
+        "issueDate": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "pendingAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Paid", "Partial", "Unpaid"] },
+        "paymentDate": { "type": "string" },
+        "receiptNumber": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "remarks": { "type": "string" },
+        "latestSubmissionStatus": { "type": "string" },
+        "latestSubmissionId": { "type": "string" },
+        "latestTransactionId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentUid", "studentName", "rollNumber", "className", "title", "feeType", "month", "year", "totalAmount", "paidAmount", "pendingAmount", "status", "createdAt", "updatedAt"]
+    },
+    "EasyPaisaSettings": {
+      "title": "EasyPaisaSettings",
+      "description": "Admin-managed EasyPaisa payment configuration without hardcoded credentials",
+      "type": "object",
+      "properties": {
+        "isEnabled": { "type": "boolean" },
+        "accountNumber": { "type": "string" },
+        "accountTitle": { "type": "string" },
+        "instructions": { "type": "string" },
+        "requireProofImage": { "type": "boolean" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["isEnabled", "updatedAt"]
+    },
+    "PaymentSubmission": {
+      "title": "PaymentSubmission",
+      "description": "Student manual EasyPaisa payment submission awaiting Admin verification",
+      "type": "object",
+      "properties": {
+        "voucherId": { "type": "string" },
+        "voucherNumber": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentUid": { "type": "string" },
+        "studentName": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "className": { "type": "string" },
+        "feeTitle": { "type": "string" },
+        "billingPeriod": { "type": "string" },
+        "submittedAmount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "proofImageBase64": { "type": "string" },
+        "studentNote": { "type": "string" },
+        "status": { "type": "string", "enum": ["Pending", "Verified", "Rejected", "Paid"] },
+        "adminNote": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["voucherId", "studentId", "studentUid", "studentName", "rollNumber", "className", "feeTitle", "submittedAmount", "paymentMethod", "transactionId", "status", "createdAt", "updatedAt"]
+    },
+    "Examination": {
+      "title": "Examination",
+      "description": "Examination schedule, subjects, session link, and publication state",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "sessionName": { "type": "string" },
+        "term": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "examDate": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "subjects": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "academicYear", "classId", "className", "isPublished", "subjects", "createdAt", "updatedAt"]
+    },
+    "StudentMarksSheet": {
+      "title": "StudentMarksSheet",
+      "description": "Raw entered subject marks per student per examination",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "classId": { "type": "string" },
+        "entries": { "type": "array" },
+        "missingSubjectsCount": { "type": "number" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "studentId", "rollNumber", "classId", "entries", "missingSubjectsCount", "createdAt", "updatedAt"]
+    },
+    "Result": {
+      "title": "Result",
+      "description": "Calculated student examination marksheet record",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string" },
+        "examName": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "sessionName": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentUid": { "type": "string" },
+        "studentName": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "district": { "type": "string" },
+        "subjectMarks": { "type": "array" },
+        "totalMarks": { "type": "number" },
+        "obtainedMarks": { "type": "number" },
+        "percentage": { "type": "number" },
+        "grade": { "type": "string" },
+        "urduDivision": { "type": "string" },
+        "passFailStatus": { "type": "string", "enum": ["Pass", "Fail", "Incomplete"] },
+        "resultState": { "type": "string", "enum": ["Finalized", "Incomplete"] },
+        "missingSubjectsCount": { "type": "number" },
+        "cardStatus": { "type": "string" },
+        "cardId": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "remarks": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "examName", "academicYear", "studentId", "studentUid", "studentName", "fatherName", "rollNumber", "classId", "className", "subjectMarks", "totalMarks", "obtainedMarks", "percentage", "grade", "passFailStatus", "isPublished", "createdAt", "updatedAt"]
+    },
+    "GeneratedResultCard": {
+      "title": "GeneratedResultCard",
+      "description": "Official Urdu result card snapshot generated when a result is finalized",
+      "type": "object",
+      "properties": {
+        "resultId": { "type": "string" },
+        "examId": { "type": "string" },
+        "examName": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "sessionName": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentUid": { "type": "string" },
+        "studentName": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "district": { "type": "string" },
+        "subjectMarks": { "type": "array" },
+        "totalMarks": { "type": "number" },
+        "obtainedMarks": { "type": "number" },
+        "percentage": { "type": "number" },
+        "grade": { "type": "string" },
+        "urduDivision": { "type": "string" },
+        "passFailStatus": { "type": "string", "enum": ["Pass", "Fail"] },
+        "templateId": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["resultId", "examId", "examName", "academicYear", "studentId", "studentUid", "studentName", "fatherName", "rollNumber", "classId", "className", "subjectMarks", "totalMarks", "obtainedMarks", "percentage", "grade", "urduDivision", "passFailStatus", "templateId", "isPublished", "createdAt", "updatedAt"]
+    },
+    "PublicExam": {
+      "title": "PublicExam",
+      "description": "Published exam metadata",
+      "type": "object",
+      "properties": {
+        "examName": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "className": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examName", "academicYear", "className", "isPublished", "updatedAt"]
+    },
+    "PublicResult": {
+      "title": "PublicResult",
+      "description": "Published marksheet accessible only via exact roll number lookup",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string" },
+        "examName": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "sessionName": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "studentName": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "className": { "type": "string" },
+        "district": { "type": "string" },
+        "subjectMarks": { "type": "array" },
+        "totalMarks": { "type": "number" },
+        "obtainedMarks": { "type": "number" },
+        "percentage": { "type": "number" },
+        "grade": { "type": "string" },
+        "urduDivision": { "type": "string" },
+        "passFailStatus": { "type": "string", "enum": ["Pass", "Fail"] },
+        "cardId": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "examName", "academicYear", "studentName", "fatherName", "rollNumber", "className", "subjectMarks", "totalMarks", "obtainedMarks", "percentage", "grade", "passFailStatus", "isPublished", "updatedAt"]
+    },
+    "InstituteSettings": {
+      "title": "InstituteSettings",
+      "description": "Global institute configuration and result portal state",
+      "type": "object",
+      "properties": {
+        "instituteName": { "type": "string" },
+        "tagline": { "type": "string" },
+        "address": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "academicYear": { "type": "string" },
+        "isResultPortalOpen": { "type": "boolean" },
+        "portalClosedMessage": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["instituteName", "academicYear", "isResultPortalOpen", "updatedAt"]
+    },
+    "GradingConfig": {
+      "title": "GradingConfig",
+      "description": "Configurable grading bands and Urdu divisions controlled by Admin",
+      "type": "object",
+      "properties": {
+        "requireAllSubjectsPassed": { "type": "boolean" },
+        "passStatusUrdu": { "type": "string" },
+        "failStatusUrdu": { "type": "string" },
+        "bands": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requireAllSubjectsPassed", "passStatusUrdu", "failStatusUrdu", "bands", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Institute notice or announcement",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "audience": { "type": "string" },
+        "priority": { "type": "string" },
+        "postedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "audience", "priority", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable admin audit log entry",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "category", "description", "actorUid", "createdAt"]
+    },
+    "ResultAuditEntry": {
+      "title": "ResultAuditEntry",
+      "description": "Immutable audit history of result changes, calculations, and publications",
+      "type": "object",
+      "properties": {
+        "resultId": { "type": "string" },
+        "examId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "action": { "type": "string" },
+        "summary": { "type": "string" },
+        "previousState": { "type": "string" },
+        "newState": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["resultId", "examId", "studentId", "rollNumber", "action", "summary", "actorUid", "createdAt"]
+    },
+    "EidSkinStudent": {
+      "title": "EidSkinStudent",
+      "description": "Separate Eid Skin Collection Portal student enrollment (registered link or manual entry without portal account)",
+      "type": "object",
+      "properties": {
+        "sourceType": { "type": "string", "enum": ["REGISTERED", "MANUAL"] },
+        "registeredStudentId": { "type": "string" },
+        "name": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "className": { "type": "string" },
+        "photoBase64": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "totalSkins": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sourceType", "name", "totalSkins", "createdAt", "updatedAt"]
+    },
+    "EidSkinRecord": {
+      "title": "EidSkinRecord",
+      "description": "Individual Eid skin collection record with name and photograph linked to a portal student",
+      "type": "object",
+      "properties": {
+        "portalStudentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "skinName": { "type": "string" },
+        "photoBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["portalStudentId", "studentName", "skinName", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Authorized institute administrators"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Authenticated user portal profiles"
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Student records linked to student Auth UIDs"
+    },
+    "/account_claims/{username}": {
+      "schema": { "$ref": "#/entities/AccountClaim" },
+      "description": "Admin-only student credential records"
+    },
+    "/claim_tokens/{tokenHash}": {
+      "schema": { "$ref": "#/entities/ClaimToken" },
+      "description": "Hashed credential claim lookup for initial student linking"
+    },
+    "/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/Teacher" },
+      "description": "Faculty members"
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/InstituteClass" },
+      "description": "Institute classes and academic levels"
+    },
+    "/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/Subject" },
+      "description": "Class subjects"
+    },
+    "/exam_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ExamSession" },
+      "description": "Examination sessions"
+    },
+    "/roll_numbers/{rollKey}": {
+      "schema": { "$ref": "#/entities/RollNumberRecord" },
+      "description": "Session-unique roll number registry"
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/Attendance" },
+      "description": "Daily student attendance entries"
+    },
+    "/fees/{feeId}": {
+      "schema": { "$ref": "#/entities/Fee" },
+      "description": "Student fee vouchers, bulk fee bills, and payment history"
+    },
+    "/payment_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/PaymentSubmission" },
+      "description": "Student EasyPaisa payment proofs and transaction submissions for Admin verification"
+    },
+    "/examinations/{examId}": {
+      "schema": { "$ref": "#/entities/Examination" },
+      "description": "Examinations and subject blueprints"
+    },
+    "/student_marks/{markId}": {
+      "schema": { "$ref": "#/entities/StudentMarksSheet" },
+      "description": "Entered student subject marks"
+    },
+    "/results/{resultId}": {
+      "schema": { "$ref": "#/entities/Result" },
+      "description": "Calculated student examination results"
+    },
+    "/generated_result_cards/{cardId}": {
+      "schema": { "$ref": "#/entities/GeneratedResultCard" },
+      "description": "Auto-generated official Urdu result cards"
+    },
+    "/public_exams/{examId}": {
+      "schema": { "$ref": "#/entities/PublicExam" },
+      "description": "Published exam metadata"
+    },
+    "/public_results/{resultKey}": {
+      "schema": { "$ref": "#/entities/PublicResult" },
+      "description": "Published marksheet lookup by normalized roll number"
+    },
+    "/institute_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/InstituteSettings" },
+      "description": "Global institute, grading, and EasyPaisa configuration"
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Institute announcements"
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Admin activity audit trail"
+    },
+    "/result_audit_logs/{auditId}": {
+      "schema": { "$ref": "#/entities/ResultAuditEntry" },
+      "description": "Immutable examination result audit history"
+    },
+    "/eid_skin_students/{portalStudentId}": {
+      "schema": { "$ref": "#/entities/EidSkinStudent" },
+      "description": "Separate admin-only Eid Skin Collection Portal enrolled students"
+    },
+    "/eid_skin_records/{recordId}": {
+      "schema": { "$ref": "#/entities/EidSkinRecord" },
+      "description": "Individual Eid skin collection records with photographs"
+    }
+  }
+}

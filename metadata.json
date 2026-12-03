@@ -1,0 +1,6 @@
+{
+  "name": "Jamiah Muhammadia Badaria",
+  "description": "Institute management Android application for Jamiah Muhammadia Badaria with Firebase Authentication, Cloud Firestore real-time synchronization, student portal, attendance, fees, and examination results.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
