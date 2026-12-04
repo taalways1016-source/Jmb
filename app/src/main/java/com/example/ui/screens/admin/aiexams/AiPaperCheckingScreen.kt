@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FactCheck
@@ -135,85 +136,85 @@ fun AiPaperCheckingScreen(
             .widthIn(max = 880.dp)
             .fillMaxSize()
             .testTag("ai_paper_checking_screen"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 88.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // 1. Compact Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("paper_check_back_btn")) {
+                IconButton(onClick = onBack, modifier = Modifier.size(36.dp).testTag("paper_check_back_btn")) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = DeepNavyBlue)
                 }
+                Spacer(Modifier.width(6.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "AI Paper Checking",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = "Computerized Paper Checking",
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = DeepNavyBlue
                     )
                     Text(
-                        text = "Scan or Upload Answer Sheets • OCR Review • Teacher Mark Approval",
-                        fontSize = 12.sp,
+                        text = "Rule-Based Marking • OCR Extraction • Teacher Verification",
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                ExamLanguage.entries.forEach { lang ->
+                    FilterChip(
+                        selected = state.language == lang,
+                        onClick = { viewModel.setCheckingLanguage(lang) },
+                        label = { Text(lang.displayLabel, fontSize = 11.sp) },
+                        modifier = Modifier.height(32.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PrimaryBlue,
+                            selectedLabelColor = PureWhite
+                        )
                     )
                 }
             }
         }
 
-        // Step 1: Capture or Upload Answer Sheet
+        // 2. Scan & Upload Section
         item {
-            SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, BlueSemantic.border)
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "1. Student Answer Sheet Input",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "1. Input Student Answer Sheet",
                         fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
                         color = DeepNavyBlue
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ExamLanguage.entries.forEach { lang ->
-                            FilterChip(
-                                selected = state.language == lang,
-                                onClick = { viewModel.setCheckingLanguage(lang) },
-                                label = {
-                                    Text(
-                                        text = if (lang == ExamLanguage.URDU) "${lang.displayLabel} (${lang.urduLabel})" else lang.displayLabel,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = PrimaryBlue,
-                                    selectedLabelColor = PureWhite
-                                )
-                            )
-                        }
-                    }
 
                     Button(
                         onClick = { showScanner = true },
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("paper_check_scan_btn"),
-                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(42.dp).testTag("paper_check_scan_btn"),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = PureWhite)
                     ) {
-                        Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Open Live Document & QR Scanner", fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Live Camera Document Scanner", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("paper_check_upload_pdf_btn"),
-                            shape = RoundedCornerShape(12.dp)
+                            modifier = Modifier.weight(1f).height(40.dp).testTag("paper_check_upload_pdf_btn"),
+                            shape = RoundedCornerShape(8.dp)
                         ) {
-                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Upload PDF", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Upload PDF", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                         OutlinedButton(
                             onClick = {
@@ -221,31 +222,31 @@ fun AiPaperCheckingScreen(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("paper_check_upload_img_btn"),
-                            shape = RoundedCornerShape(12.dp)
+                            modifier = Modifier.weight(1f).height(40.dp).testTag("paper_check_upload_img_btn"),
+                            shape = RoundedCornerShape(8.dp)
                         ) {
-                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Upload Photo", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Upload Image", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
                     if (state.sheetPages.isNotEmpty()) {
                         Text(
-                            text = "Loaded Pages: ${state.sheetPages.size}",
-                            fontSize = 12.sp,
+                            text = "Scanned Pages (${state.sheetPages.size}):",
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = PrimaryBlue
                         )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             itemsIndexed(state.sheetPages) { idx, bmp ->
                                 Image(
                                     bitmap = bmp.asImageBitmap(),
-                                    contentDescription = "Answer Sheet Page ${idx + 1}",
+                                    contentDescription = "Page ${idx + 1}",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
-                                        .size(width = 88.dp, height = 114.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .size(width = 72.dp, height = 94.dp)
+                                        .clip(RoundedCornerShape(8.dp))
                                 )
                             }
                         }
@@ -254,97 +255,116 @@ fun AiPaperCheckingScreen(
             }
         }
 
-        // QR Verification Card (only appears if QR encountered)
+        // 3. QR Code Identification Banner (if decoded)
         val qr = state.detectedQr
         if (qr != null) {
             item {
-                QrVerificationBanner(qr = qr)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (qr.isValid) PaleBlue else WarningOrangeBgLight,
+                    border = BorderStroke(1.dp, if (qr.isValid) SkyBlue else WarningOrange),
+                    modifier = Modifier.fillMaxWidth().testTag("paper_check_qr_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (qr.isValid) Icons.Default.QrCode2 else Icons.Default.WarningAmber,
+                            contentDescription = null,
+                            tint = if (qr.isValid) RoyalBlue else WarningOrange,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (qr.isValid) "QR Code Verified" else "QR Damaged / Unreadable",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = DeepNavyBlue
+                            )
+                            val summary = if (qr.isValid) {
+                                listOfNotNull(
+                                    qr.studentId?.let { "ID: $it" },
+                                    qr.rollNumber?.let { "Roll: $it" },
+                                    qr.examId?.let { "Exam: $it" },
+                                    qr.paperInfo
+                                ).ifEmpty { listOf(qr.rawValue) }.joinToString(" • ")
+                            } else {
+                                qr.errorNote ?: "Could not verify QR code."
+                            }
+                            Text(text = summary, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
         }
 
-        // Step 2: Teacher OCR Review Before Evaluation
+        // 4. Extracted Answers (OCR Review) & Student Metadata
         item {
-            SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, BlueSemantic.border)
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "2. Extracted Answer Sheet Text (Teacher Review)",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "2. Extracted Answers (Review & Edit OCR Text)",
                         fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
                         color = DeepNavyBlue
                     )
-                    when (val ocr = state.ocrState) {
-                        is AiTaskState.Loading -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Running bilingual OCR on answer sheets...", fontSize = 12.sp)
-                            }
-                        }
-                        is AiTaskState.Error -> {
-                            Surface(color = DangerRedBgLight, shape = RoundedCornerShape(10.dp)) {
-                                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = DangerRed, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(ocr.message, color = DangerRed, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                        else -> Unit
-                    }
 
                     OutlinedTextField(
                         value = state.reviewedOcrText,
                         onValueChange = { viewModel.updateCheckingMetadata(reviewedOcrText = it) },
-                        label = { Text("Student Answers (Review / Correct OCR text before AI evaluation)") },
+                        placeholder = {
+                            Text(
+                                "Student answers extracted from scan/image...\nTeachers can correct any OCR typos here before computerized checking.\n\nExample:\nQ1: A\nQ2: x = 4\nQ3: Prime number has two factors",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            )
+                        },
                         minLines = 4,
-                        maxLines = 9,
+                        maxLines = 8,
                         modifier = Modifier.fillMaxWidth().testTag("paper_check_ocr_review_input")
                     )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         OutlinedTextField(
                             value = state.studentName,
                             onValueChange = { viewModel.updateCheckingMetadata(studentName = it) },
-                            label = { Text("Student Name") },
+                            label = { Text("Student Name", fontSize = 10.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1.2f)
                         )
                         OutlinedTextField(
                             value = state.rollNumber,
                             onValueChange = { viewModel.updateCheckingMetadata(rollNumber = it) },
-                            label = { Text("Roll No") },
+                            label = { Text("Roll No", fontSize = 10.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(0.7f)
+                            modifier = Modifier.weight(0.8f)
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         OutlinedTextField(
                             value = state.studentId,
                             onValueChange = { viewModel.updateCheckingMetadata(studentId = it) },
-                            label = { Text("Student ID") },
+                            label = { Text("Student ID", fontSize = 10.sp) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
                             value = state.examId,
                             onValueChange = { viewModel.updateCheckingMetadata(examId = it) },
-                            label = { Text("Exam ID") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = state.className,
-                            onValueChange = { viewModel.updateCheckingMetadata(className = it) },
-                            label = { Text("Class") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = state.subjectName,
-                            onValueChange = { viewModel.updateCheckingMetadata(subjectName = it) },
-                            label = { Text("Subject") },
+                            label = { Text("Exam ID", fontSize = 10.sp) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -353,52 +373,63 @@ fun AiPaperCheckingScreen(
             }
         }
 
-        // Step 3: Teacher Answer Key & Evaluate Button
+        // 5. Teacher Answer Key / Marking Scheme
         item {
-            SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, BlueSemantic.border)
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "3. Teacher's Answer Key & AI Evaluation",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "3. Teacher Marking Scheme / Answer Key",
                         fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
                         color = DeepNavyBlue
                     )
+
                     OutlinedTextField(
                         value = state.teacherAnswerKey,
                         onValueChange = { viewModel.updateCheckingMetadata(teacherAnswerKey = it) },
-                        label = { Text("Enter Questions, Max Marks & Model Answers (e.g. Q1 [2m]: ...)") },
+                        placeholder = {
+                            Text(
+                                "Enter marking rules for each question:\n\nQ1 [1m]: A\nQ2 [5m]: x = 4; keywords: 2x = 8, x = 4\nQ3 [10m]: Sum of angles 180; keywords: triangle, parallel, 180, sum",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            )
+                        },
                         minLines = 4,
                         maxLines = 8,
                         modifier = Modifier.fillMaxWidth().testTag("paper_check_answer_key_input")
                     )
 
-                    val isEvaluating = state.evaluationState is AiTaskState.Loading
+                    val isChecking = state.evaluationState is AiTaskState.Loading
                     Button(
-                        onClick = { viewModel.runAiEvaluation() },
-                        enabled = !isEvaluating,
-                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("paper_check_evaluate_btn"),
-                        shape = RoundedCornerShape(12.dp),
+                        onClick = { viewModel.runComputerizedEvaluation() },
+                        enabled = !isChecking,
+                        modifier = Modifier.fillMaxWidth().height(44.dp).testTag("paper_check_evaluate_btn"),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = PureWhite)
                     ) {
-                        if (isEvaluating) {
-                            CircularProgressIndicator(color = PureWhite, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Evaluating Answers & Suggesting Marks...", fontWeight = FontWeight.Bold)
+                        if (isChecking) {
+                            CircularProgressIndicator(color = PureWhite, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Calculating marks...", fontSize = 12.sp)
                         } else {
-                            Icon(Icons.Default.FactCheck, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Evaluate with AI", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.FactCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Start Computerized Checking", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                     }
 
                     if (state.evaluationState is AiTaskState.Error) {
                         val err = (state.evaluationState as AiTaskState.Error).message
-                        Surface(color = DangerRedBgLight, shape = RoundedCornerShape(10.dp)) {
+                        Surface(color = DangerRedBgLight, shape = RoundedCornerShape(8.dp)) {
                             Text(
                                 text = err,
                                 color = DangerRed,
-                                fontSize = 12.sp,
-                                modifier = Modifier.fillMaxWidth().padding(10.dp)
+                                fontSize = 11.sp,
+                                modifier = Modifier.fillMaxWidth().padding(8.dp)
                             )
                         }
                     }
@@ -406,12 +437,17 @@ fun AiPaperCheckingScreen(
             }
         }
 
-        // Step 4: Per-Question Results, Editable Marks, Teacher Approval & Result PDF Export
+        // 6. Detailed Results & Teacher Mark Finalization
         val evaluation = (state.evaluationState as? AiTaskState.Success)?.data
         if (evaluation != null) {
             item {
-                SectionCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("paper_check_result_summary")) {
+                Card(
+                    modifier = Modifier.fillMaxWidth().testTag("paper_check_result_summary"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.2.dp, RoyalBlue)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -419,36 +455,33 @@ fun AiPaperCheckingScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "AI Evaluation Report",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    text = "Computerized Checking Summary",
                                     fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
                                     color = DeepNavyBlue
                                 )
                                 Text(
-                                    text = "Total Score: ${fmtScore(evaluation.totalApprovedMarks)} / ${fmtScore(evaluation.totalMaxMarks)} (${String.format(Locale.US, "%.1f", evaluation.percentage)}%)",
+                                    text = "Obtained: ${fmtScore(evaluation.totalApprovedMarks)} / ${fmtScore(evaluation.totalMaxMarks)} (${String.format(Locale.US, "%.1f", evaluation.percentage)}%)",
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
+                                    fontSize = 14.sp,
                                     color = RoyalBlue
                                 )
                             }
                             Surface(
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = if (evaluation.approvedByTeacher) SuccessGreenBgLight else PaleBlue
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                                Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                                     Icon(
                                         imageVector = Icons.Default.Verified,
                                         contentDescription = null,
-                                        tint = if (evaluation.approvedByTeacher) SuccessGreen else PrimaryBlue,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = if (evaluation.approvedByTeacher) SuccessGreen else RoyalBlue,
+                                        modifier = Modifier.size(14.dp)
                                     )
-                                    Spacer(Modifier.width(4.dp))
+                                    Spacer(Modifier.width(3.dp))
                                     Text(
-                                        text = if (evaluation.approvedByTeacher) "Approved" else "Review Pending",
-                                        fontSize = 11.sp,
+                                        text = if (evaluation.approvedByTeacher) "Approved" else "Pending Review",
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (evaluation.approvedByTeacher) SuccessGreen else RoyalBlue
                                     )
@@ -456,19 +489,31 @@ fun AiPaperCheckingScreen(
                             }
                         }
 
-                        if (evaluation.overallFeedback.isNotBlank()) {
-                            Text(
-                                text = evaluation.overallFeedback,
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        // Statistics pills
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ResultStatPill("Correct", evaluation.correctCount, SuccessGreenBgLight, SuccessGreen)
+                            ResultStatPill("Partial", evaluation.partialCount, WarningOrangeBgLight, WarningOrange)
+                            ResultStatPill("Incorrect", evaluation.incorrectCount, DangerRedBgLight, DangerRed)
+                            if (evaluation.uncertainCount > 0) {
+                                ResultStatPill("Review", evaluation.uncertainCount, Color(0xFFFEF3C7), Color(0xFFB45309))
+                            }
                         }
+
+                        Text(
+                            text = evaluation.overallFeedback,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
 
+            // Question-by-question breakdown with edit marks input
             itemsIndexed(evaluation.questionResults, key = { _, item -> item.questionNumber }) { _, qRes ->
-                GradedQuestionCard(
+                ComputerizedQuestionResultCard(
                     item = qRes,
                     onMarksChanged = { newMarks ->
                         viewModel.updateQuestionApprovedMarks(qRes.questionNumber, newMarks)
@@ -476,46 +521,69 @@ fun AiPaperCheckingScreen(
                 )
             }
 
+            // Final Action Buttons
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = { viewModel.approveEvaluationResult() },
-                        enabled = !evaluation.approvedByTeacher,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("paper_check_approve_btn"),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SuccessGreen,
-                            contentColor = PureWhite
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (evaluation.approvedByTeacher) "Marks Approved" else "Approve Marks",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
+                        Button(
+                            onClick = {
+                                viewModel.approveEvaluationResult()
+                                Toast.makeText(context, "All marks approved by teacher", Toast.LENGTH_SHORT).show()
+                            },
+                            enabled = !evaluation.approvedByTeacher,
+                            modifier = Modifier.weight(1f).height(42.dp).testTag("paper_check_approve_btn"),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen, contentColor = PureWhite)
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (evaluation.approvedByTeacher) "Marks Approved" else "Approve Marks", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = {
+                                viewModel.saveEvaluationResultToFirestore(context)
+                                Toast.makeText(context, "Saving results to Firestore...", Toast.LENGTH_SHORT).show()
+                            },
+                            enabled = !state.isSavingResult,
+                            modifier = Modifier.weight(1f).height(42.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = PureWhite)
+                        ) {
+                            if (state.isSavingResult) {
+                                CircularProgressIndicator(modifier = Modifier.size(14.dp), color = PureWhite, strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    imageVector = if (state.resultSavedSuccess) Icons.Default.CheckCircle else Icons.Default.CloudUpload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (state.resultSavedSuccess) "Saved to Cloud" else "Save Result", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
+
                     Button(
                         onClick = {
                             AiExamPdfGenerator.generateAndShareCheckedResultPdf(context, evaluation)
                                 .onSuccess {
-                                    Toast.makeText(context, "Result PDF exported & ready to share!", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Result PDF certificate generated & saved!", Toast.LENGTH_SHORT).show()
                                 }
                                 .onFailure { err ->
-                                    Toast.makeText(context, err.localizedMessage ?: "Failed to export Result PDF", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, err.localizedMessage ?: "Failed to generate PDF", Toast.LENGTH_LONG).show()
                                 }
                         },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("paper_check_export_pdf_btn"),
-                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(42.dp).testTag("paper_check_export_pdf_btn"),
+                        shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = DeepNavyBlue, contentColor = PureWhite)
                     ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Result PDF", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Export Result PDF Certificate", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -524,48 +592,23 @@ fun AiPaperCheckingScreen(
 }
 
 @Composable
-private fun QrVerificationBanner(qr: ParsedQrInfo) {
+private fun ResultStatPill(label: String, count: Int, bg: Color, fg: Color) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (qr.isValid) PaleBlue else WarningOrangeBgLight,
-        border = BorderStroke(1.dp, if (qr.isValid) SkyBlue else WarningOrange),
-        modifier = Modifier.fillMaxWidth().testTag("paper_check_qr_banner")
+        shape = RoundedCornerShape(6.dp),
+        color = bg,
+        modifier = Modifier.height(24.dp)
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = if (qr.isValid) Icons.Default.QrCode2 else Icons.Default.WarningAmber,
-                contentDescription = null,
-                tint = if (qr.isValid) RoyalBlue else WarningOrange
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (qr.isValid) "QR Verification Active" else "Damaged or Unreadable QR Code",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = DeepNavyBlue
-                )
-                val details = if (qr.isValid) {
-                    listOfNotNull(
-                        qr.studentId?.let { "Student ID: $it" },
-                        qr.rollNumber?.let { "Roll No: $it" },
-                        qr.examId?.let { "Exam ID: $it" },
-                        qr.paperInfo
-                    ).ifEmpty { listOf(qr.rawValue) }.joinToString(" • ")
-                } else {
-                    qr.errorNote ?: "QR could not be decoded cleanly."
-                }
-                Text(text = details, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text("$label: $count", color = fg, fontWeight = FontWeight.Bold, fontSize = 10.sp)
         }
     }
 }
 
 @Composable
-private fun GradedQuestionCard(
+private fun ComputerizedQuestionResultCard(
     item: AiGradedQuestionResult,
     onMarksChanged: (Double) -> Unit,
 ) {
@@ -573,58 +616,56 @@ private fun GradedQuestionCard(
         mutableStateOf(fmtScore(item.approvedMarks))
     }
 
-    val (badgeBg, badgeFg) = when (item.verdict) {
-        AnswerVerdict.CORRECT -> SuccessGreenBgLight to SuccessGreen
-        AnswerVerdict.INCOMPLETE -> WarningOrangeBgLight to Color(0xFFB45309)
-        AnswerVerdict.INCORRECT -> DangerRedBgLight to DangerRed
+    val (badgeBg, badgeFg) = when {
+        item.isUncertain || item.verdict == AnswerVerdict.UNCERTAIN -> Color(0xFFFEF3C7) to Color(0xFFB45309)
+        item.verdict == AnswerVerdict.CORRECT -> SuccessGreenBgLight to SuccessGreen
+        item.verdict == AnswerVerdict.INCOMPLETE -> WarningOrangeBgLight to Color(0xFFB45309)
+        else -> DangerRedBgLight to DangerRed
     }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, BlueSemantic.border)
+        border = BorderStroke(1.dp, if (item.isUncertain) Color(0xFFFBBF24) else BlueSemantic.border)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Q.${item.questionNumber}: ${item.questionTitle}",
+                    text = "${item.questionTitle} (Max: ${fmtScore(item.maxMarks)})",
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
+                    fontSize = 12.sp,
                     color = DeepNavyBlue,
                     modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(8.dp))
-                Surface(shape = RoundedCornerShape(12.dp), color = badgeBg) {
+                Surface(shape = RoundedCornerShape(8.dp), color = badgeBg) {
                     Text(
-                        text = item.verdict.label,
+                        text = if (item.isUncertain) "Review Needed" else item.verdict.label,
                         color = badgeFg,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
 
             if (item.studentAnswerSummary.isNotBlank()) {
                 Text(
-                    text = "Student Answer: ${item.studentAnswerSummary}",
-                    fontSize = 12.sp,
+                    text = "Student: ${item.studentAnswerSummary}",
+                    fontSize = 11.sp,
                     color = DeepNavyBlue
                 )
             }
             if (item.feedback.isNotBlank()) {
                 Text(
-                    text = "AI Feedback: ${item.feedback}",
-                    fontSize = 12.sp,
+                    text = "Match Note: ${item.feedback}",
+                    fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-
-            HorizontalDivider(color = BlueSemantic.divider)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -632,25 +673,23 @@ private fun GradedQuestionCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "AI Suggested: ${fmtScore(item.suggestedMarks)} / ${fmtScore(item.maxMarks)}",
-                    fontSize = 12.sp,
+                    text = "Auto Awarded: ${fmtScore(item.suggestedMarks)}",
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = PrimaryBlue
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Teacher Marks: ", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Final Marks: ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
                         value = marksInput,
                         onValueChange = { raw ->
                             marksInput = raw
-                            raw.toDoubleOrNull()?.let { parsed ->
-                                onMarksChanged(parsed)
-                            }
+                            raw.toDoubleOrNull()?.let { onMarksChanged(it) }
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier
-                            .width(86.dp)
+                            .width(76.dp)
                             .testTag("graded_q_${item.questionNumber}_marks_input")
                     )
                 }

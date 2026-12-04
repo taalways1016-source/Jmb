@@ -1,10 +1,6 @@
 package com.example.ui.screens.admin.aiexams
 
-import android.net.Uri
-import android.provider.OpenableColumns
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,14 +27,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -75,6 +74,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +83,7 @@ import com.example.R
 import com.example.data.model.AiExamQuestion
 import com.example.data.model.AiGeneratedPaper
 import com.example.data.model.ExamLanguage
+import com.example.data.model.QuestionBankItem
 import com.example.data.model.QuestionType
 import com.example.ui.components.SectionCard
 import com.example.ui.theme.BlueSemantic
@@ -107,277 +108,226 @@ fun AiPaperGeneratorScreen(
     val context = LocalContext.current
     val state by viewModel.generatorState.collectAsStateWithLifecycle()
 
-    var showScanner by remember { mutableStateOf(false) }
+    var showQuestionBankDialog by remember { mutableStateOf(false) }
     var editingQuestion by remember { mutableStateOf<AiExamQuestion?>(null) }
     var showAddQuestionDialog by remember { mutableStateOf(false) }
     var newQuestionDefaultType by remember { mutableStateOf(QuestionType.MCQ) }
-
-    val pdfPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            val fileName = resolveDisplayFileName(context, uri) ?: "Template.pdf"
-            viewModel.importTemplatePdf(context, uri, fileName)
-        }
-    }
-
-    if (showScanner) {
-        LiveDocumentScannerScreen(
-            purposeTitle = "Scan Template Paper",
-            maxPages = 3,
-            onClose = { showScanner = false },
-            onConfirmScannedPages = { pages, qr ->
-                showScanner = false
-                viewModel.importTemplateScannedPages(pages, qr)
-            }
-        )
-        return
-    }
 
     LazyColumn(
         modifier = Modifier
             .widthIn(max = 880.dp)
             .fillMaxSize()
             .testTag("ai_paper_generator_screen"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 88.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // 1. Compact Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("paper_gen_back_btn")) {
+                IconButton(onClick = onBack, modifier = Modifier.size(36.dp).testTag("paper_gen_back_btn")) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = DeepNavyBlue)
                 }
+                Spacer(Modifier.width(6.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "AI Paper Generator",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = "Manual Paper Generator",
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = DeepNavyBlue
                     )
                     Text(
-                        text = "جامعہ محمدیہ بدریہ • Template & AI Marks Arrangement",
-                        fontSize = 12.sp,
+                        text = "Direct Paste • Question Bank Assembly • No AI Required",
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
-        }
-
-        // Step 1: Language & Template Upload/Scan
-        item {
-            SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "1. Language & Reference Formatting Template",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = DeepNavyBlue
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ExamLanguage.entries.forEach { lang ->
-                            FilterChip(
-                                selected = state.language == lang,
-                                onClick = { viewModel.setGeneratorLanguage(lang) },
-                                label = {
-                                    Text(
-                                        text = if (lang == ExamLanguage.URDU) "${lang.displayLabel} (${lang.urduLabel})" else lang.displayLabel,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = PrimaryBlue,
-                                    selectedLabelColor = PureWhite
-                                ),
-                                modifier = Modifier.testTag("paper_gen_lang_${lang.name.lowercase()}")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ExamLanguage.entries.forEach { lang ->
+                        FilterChip(
+                            selected = state.language == lang,
+                            onClick = { viewModel.setGeneratorLanguage(lang) },
+                            label = { Text(lang.displayLabel, fontSize = 11.sp) },
+                            modifier = Modifier.height(32.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = PrimaryBlue,
+                                selectedLabelColor = PureWhite
                             )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("paper_gen_upload_pdf_btn"),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Upload PDF", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Button(
-                            onClick = { showScanner = true },
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("paper_gen_scan_template_btn"),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = PureWhite)
-                        ) {
-                            Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Scan Template", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                    when (val tmpl = state.templateAnalysisState) {
-                        is AiTaskState.Loading -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Analyzing uploaded paper template with AI...", fontSize = 12.sp)
-                            }
-                        }
-
-                        is AiTaskState.Success -> {
-                            Surface(
-                                color = PaleBlue,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, SkyBlue)
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = "Template Loaded: ${tmpl.data.sourceFileName} (${tmpl.data.pageCount} pg)",
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 12.sp,
-                                            color = DeepNavyBlue
-                                        )
-                                    }
-                                    if (tmpl.data.sectionStyleSummary.isNotBlank()) {
-                                        Text(
-                                            text = tmpl.data.sectionStyleSummary,
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        is AiTaskState.Error -> {
-                            Surface(
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(tmpl.message, fontSize = 12.sp, color = MaterialTheme.colorScheme.onErrorContainer)
-                                }
-                            }
-                        }
-
-                        AiTaskState.Idle -> Unit
+                        )
                     }
                 }
             }
         }
 
-        // Step 2: Paper Metadata
+        // 2. Compact Examination Details
         item {
-            SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "2. Examination Header Details",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = DeepNavyBlue
-                    )
-                    OutlinedTextField(
-                        value = state.examTitle,
-                        onValueChange = { viewModel.updateGeneratorMetadata(examTitle = it) },
-                        label = { Text("Exam Title (e.g. Annual Examination – 2026 / سالانہ امتحان)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("paper_gen_title_input")
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, BlueSemantic.border)
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = state.examTitle,
+                            onValueChange = { viewModel.updateGeneratorMetadata(examTitle = it) },
+                            label = { Text("Exam Name", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.3f).testTag("paper_gen_title_input")
+                        )
                         OutlinedTextField(
                             value = state.className,
                             onValueChange = { viewModel.updateGeneratorMetadata(className = it) },
-                            label = { Text("Class / درجہ") },
+                            label = { Text("Class", fontSize = 11.sp) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("paper_gen_class_input")
+                            modifier = Modifier.weight(0.7f).testTag("paper_gen_class_input")
                         )
                         OutlinedTextField(
                             value = state.subjectName,
                             onValueChange = { viewModel.updateGeneratorMetadata(subjectName = it) },
-                            label = { Text("Subject / مضمون") },
+                            label = { Text("Subject", fontSize = 11.sp) },
                             singleLine = true,
                             modifier = Modifier.weight(1f).testTag("paper_gen_subject_input")
                         )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = state.timeAllowed,
-                            onValueChange = { viewModel.updateGeneratorMetadata(timeAllowed = it) },
-                            label = { Text("Time / وقت") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = state.totalMarksText,
-                            onValueChange = { viewModel.updateGeneratorMetadata(totalMarksText = it) },
-                            label = { Text("Total Marks / کل نمبر") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    OutlinedTextField(
-                        value = state.instructionsText,
-                        onValueChange = { viewModel.updateGeneratorMetadata(instructionsText = it) },
-                        label = { Text("Instructions (one per line)") },
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Embed Paper Verification QR Code in PDF", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Switch(
-                            checked = state.includeQrCode,
-                            onCheckedChange = { viewModel.updateGeneratorMetadata(includeQrCode = it) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Step 3: Manual Question Entry
-        item {
-            SectionCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "3. Enter Questions (${state.questions.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = DeepNavyBlue
-                            )
-                            Text(
-                                text = "Sum of question marks: ${state.questions.sumOf { it.marks }}",
-                                fontSize = 12.sp,
-                                color = PrimaryBlue
-                            )
-                        }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        OutlinedTextField(
+                            value = state.chapterName,
+                            onValueChange = { viewModel.updateGeneratorMetadata(chapterName = it) },
+                            label = { Text("Chapter / Unit", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = state.timeAllowed,
+                            onValueChange = { viewModel.updateGeneratorMetadata(timeAllowed = it) },
+                            label = { Text("Duration", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.8f)
+                        )
+                        OutlinedTextField(
+                            value = state.totalMarksText,
+                            onValueChange = { viewModel.updateGeneratorMetadata(totalMarksText = it) },
+                            label = { Text("Total Marks", fontSize = 11.sp) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(0.8f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showQuestionBankDialog = true },
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) {
+                            Icon(Icons.Default.LibraryBooks, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Select Question Bank", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.autoAssembleFromPattern(state.className, state.subjectName)
+                                Toast.makeText(context, "Assembled questions according to exam pattern", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f).height(38.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Assemble Pattern", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Large Raw Question Material Editor (Main Focus)
+        item {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.2.dp, SkyBlue)
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Paste Raw Question Paper Material",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = DeepNavyBlue
+                        )
+                        Button(
+                            onClick = {
+                                viewModel.parseRawMaterialAndAssemblePaper()
+                                Toast.makeText(context, "Formatted into structured examination paper", Toast.LENGTH_SHORT).show()
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.height(34.dp).testTag("paper_gen_format_btn"),
+                            colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = PureWhite),
+                            contentPadding = PaddingValues(horizontal = 10.dp)
+                        ) {
+                            Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Format Paper", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = state.rawPastedText,
+                        onValueChange = { viewModel.updateRawPastedText(it) },
+                        placeholder = {
+                            Text(
+                                "Paste complete raw paper here...\n\nExample:\nSubject: Mathematics\nClass: 10\nTime: 2 Hours\nTotal Marks: 50\n\nQ1. Define quadratic equation. [5 marks]\nQ2. Solve 2x + 3 = 11. (A) 4 (B) 6 (C) 8 (D) 10",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            )
+                        },
+                        minLines = 6,
+                        maxLines = 14,
+                        modifier = Modifier.fillMaxWidth().testTag("paper_gen_raw_editor")
+                    )
+                }
+            }
+        }
+
+        // 4. Small Question Toolbar & Question Cards
+        item {
+            Card(
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, BlueSemantic.border)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Questions (${state.questions.size}) • Marks: ${state.questions.sumOf { it.marks }}",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = DeepNavyBlue
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         QuestionType.entries.forEach { qType ->
                             OutlinedButton(
                                 onClick = {
@@ -385,20 +335,19 @@ fun AiPaperGeneratorScreen(
                                     editingQuestion = null
                                     showAddQuestionDialog = true
                                 },
-                                modifier = Modifier.weight(1f).testTag("paper_gen_add_${qType.name.lowercase()}_btn"),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                                shape = RoundedCornerShape(10.dp)
+                                modifier = Modifier.height(32.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                                shape = RoundedCornerShape(6.dp)
                             ) {
-                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(3.dp))
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Spacer(Modifier.width(2.dp))
                                 Text(
-                                    text = when (qType) {
+                                    when (qType) {
                                         QuestionType.MCQ -> "MCQ"
                                         QuestionType.SHORT -> "Short"
                                         QuestionType.LONG -> "Long"
                                     },
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 10.sp
                                 )
                             }
                         }
@@ -407,112 +356,131 @@ fun AiPaperGeneratorScreen(
             }
         }
 
+        // Question List with Rearrange (Move Up/Down), Edit, Delete
         itemsIndexed(state.questions, key = { _, q -> q.id }) { idx, q ->
             Card(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(10.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, BlueSemantic.border)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    verticalAlignment = Alignment.Top
+                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "${idx + 1}. [${q.type.label}] • ${q.marks} Marks",
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = PrimaryBlue
                         )
-                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = q.prompt,
-                            fontSize = 14.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = DeepNavyBlue
+                            color = DeepNavyBlue,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (q.type == QuestionType.MCQ && q.options.isNotEmpty()) {
-                            Spacer(Modifier.height(4.dp))
                             Text(
-                                text = q.options.mapIndexed { oIdx, opt -> "(${'A' + oIdx}) $opt" }.joinToString("   "),
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = q.options.joinToString(" | "),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    IconButton(onClick = {
-                        editingQuestion = q
-                        newQuestionDefaultType = q.type
-                        showAddQuestionDialog = true
-                    }) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit Question", tint = RoyalBlue, modifier = Modifier.size(20.dp))
-                    }
-                    IconButton(onClick = { viewModel.removeQuestion(q.id) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Remove Question", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(
+                            onClick = { viewModel.moveQuestionUp(idx) },
+                            enabled = idx > 0,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.ArrowUpward, contentDescription = "Move Up", modifier = Modifier.size(15.dp))
+                        }
+                        IconButton(
+                            onClick = { viewModel.moveQuestionDown(idx) },
+                            enabled = idx < state.questions.lastIndex,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.ArrowDownward, contentDescription = "Move Down", modifier = Modifier.size(15.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                editingQuestion = q
+                                newQuestionDefaultType = q.type
+                                showAddQuestionDialog = true
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = "Edit Question", tint = RoyalBlue, modifier = Modifier.size(15.dp))
+                        }
+                        IconButton(
+                            onClick = { viewModel.removeQuestion(q.id) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete Question", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(15.dp))
+                        }
                     }
                 }
             }
         }
 
-        // Step 4: Generate AI Paper Button
-        item {
-            val isGenerating = state.generatedPaperState is AiTaskState.Loading
-            Button(
-                onClick = { viewModel.generateAiPaper() },
-                enabled = !isGenerating,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("paper_gen_generate_btn"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = PureWhite)
-            ) {
-                if (isGenerating) {
-                    CircularProgressIndicator(color = PureWhite, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text("Arranging & Formatting Paper with AI...", fontWeight = FontWeight.Bold)
-                } else {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Arrange & Generate AI Paper", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                }
-            }
-
-            if (state.generatedPaperState is AiTaskState.Error) {
-                val err = (state.generatedPaperState as AiTaskState.Error).message
-                Spacer(Modifier.height(8.dp))
-                Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
-                    Text(
-                        text = err,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        fontSize = 13.sp,
-                        modifier = Modifier.fillMaxWidth().padding(12.dp)
-                    )
-                }
-            }
-        }
-
-        // Step 5: Formatted Paper Preview & Single-Click PDF Export
-        val generatedPaper = (state.generatedPaperState as? AiTaskState.Success)?.data
-        if (generatedPaper != null) {
+        // 5. Paper Preview & Actions
+        val paper = (state.generatedPaperState as? AiTaskState.Success)?.data
+        if (paper != null) {
             item {
-                JamiahFormattedPaperPreviewCard(
-                    paper = generatedPaper,
+                ManualPaperPreviewSection(
+                    paper = paper,
                     onUpdatePaper = { viewModel.updateGeneratedPaperDirect(it) },
                     onExportPdf = {
-                        AiExamPdfGenerator.generateAndShareExamPaperPdf(context, generatedPaper)
+                        AiExamPdfGenerator.generateAndShareExamPaperPdf(context, paper)
                             .onSuccess {
-                                Toast.makeText(context, "Exam Paper PDF exported successfully!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Official PDF generated & saved!", Toast.LENGTH_SHORT).show()
                             }
-                            .onFailure { e ->
-                                Toast.makeText(context, e.localizedMessage ?: "PDF export failed", Toast.LENGTH_LONG).show()
+                            .onFailure { err ->
+                                Toast.makeText(context, err.localizedMessage ?: "Failed to generate PDF", Toast.LENGTH_LONG).show()
                             }
-                    }
+                    },
+                    onSaveToFirestore = {
+                        viewModel.savePaperToFirestore(context)
+                        Toast.makeText(context, "Saving paper to Firestore database...", Toast.LENGTH_SHORT).show()
+                    },
+                    isSaving = state.isSavingPaper,
+                    isSaved = state.paperSavedSuccess
                 )
+            }
+        } else {
+            item {
+                Button(
+                    onClick = { viewModel.assemblePaperFromQuestions() },
+                    modifier = Modifier.fillMaxWidth().height(46.dp).testTag("paper_gen_assemble_btn"),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue, contentColor = PureWhite)
+                ) {
+                    Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Assemble & Preview Paper", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
             }
         }
     }
 
+    // Question Bank Picker Dialog
+    if (showQuestionBankDialog) {
+        QuestionBankPickerDialog(
+            items = state.questionBank,
+            onDismiss = { showQuestionBankDialog = false },
+            onSelect = { item ->
+                viewModel.addQuestionFromBank(item)
+                Toast.makeText(context, "Added '${item.prompt.take(24)}...' to paper", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    // Question Editor Dialog
     if (showAddQuestionDialog) {
         QuestionEditorDialog(
             initialQuestion = editingQuestion,
@@ -531,19 +499,21 @@ fun AiPaperGeneratorScreen(
 }
 
 @Composable
-private fun JamiahFormattedPaperPreviewCard(
+private fun ManualPaperPreviewSection(
     paper: AiGeneratedPaper,
     onUpdatePaper: (AiGeneratedPaper) -> Unit,
     onExportPdf: () -> Unit,
+    onSaveToFirestore: () -> Unit,
+    isSaving: Boolean,
+    isSaved: Boolean,
 ) {
     val isUrdu = paper.language == ExamLanguage.URDU
-    var editQuestion by remember { mutableStateOf<AiExamQuestion?>(null) }
 
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = PureWhite),
-        border = BorderStroke(2.dp, PrimaryBlue),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+        border = BorderStroke(1.5.dp, PrimaryBlue),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth().testTag("paper_gen_preview_card")
     ) {
         CompositionLocalProvider(
@@ -552,322 +522,234 @@ private fun JamiahFormattedPaperPreviewCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp)
-                    .border(1.5.dp, RoyalBlue, RoundedCornerShape(12.dp))
-                    .padding(12.dp)
+                    .padding(10.dp)
+                    .border(1.dp, RoyalBlue, RoundedCornerShape(10.dp))
+                    .padding(10.dp)
             ) {
-                // Header matching User Paper Reference
+                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.logo_jamiah_official),
-                        contentDescription = "Jamiah Official Logo",
+                        contentDescription = "Jamiah Logo",
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(60.dp)
+                        modifier = Modifier.size(50.dp)
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     Column(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = if (isUrdu) paper.urduInstituteName else paper.instituteName,
-                            fontFamily = if (isUrdu) UrduNastaliqFamily else MaterialTheme.typography.titleLarge.fontFamily,
+                            fontFamily = if (isUrdu) UrduNastaliqFamily else MaterialTheme.typography.titleMedium.fontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = if (isUrdu) 21.sp else 17.sp,
+                            fontSize = if (isUrdu) 18.sp else 15.sp,
                             color = DeepNavyBlue,
                             textAlign = TextAlign.Center
                         )
                         Text(
                             text = if (isUrdu) paper.motto else paper.englishSubtitle,
                             fontFamily = if (isUrdu) UrduNastaliqFamily else null,
-                            fontSize = if (isUrdu) 14.sp else 12.sp,
+                            fontSize = if (isUrdu) 13.sp else 11.sp,
                             color = RoyalBlue,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(Modifier.height(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = DeepNavyBlue
-                        ) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(shape = RoundedCornerShape(12.dp), color = DeepNavyBlue) {
                             Text(
                                 text = paper.examTitle,
                                 fontFamily = if (isUrdu) UrduNastaliqFamily else null,
                                 color = PureWhite,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
                             )
                         }
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
 
-                // Pale Blue 3-column Metadata Strip
+                // Metadata Strip
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(8.dp),
                     color = PaleBlue,
-                    border = BorderStroke(1.dp, SkyBlue),
+                    border = BorderStroke(0.8.dp, SkyBlue),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1.2f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = if (isUrdu) "کلاس: ${paper.className}" else "Class: ${paper.className}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = DeepNavyBlue
-                            )
-                            Text(
-                                text = if (isUrdu) "مضمون: ${paper.subjectName}" else "Subject: ${paper.subjectName}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = DeepNavyBlue
-                            )
-                        }
+                        Text(
+                            text = if (isUrdu) "مضمون: ${paper.subjectName} • کلاس: ${paper.className}" else "Subject: ${paper.subjectName} • Class: ${paper.className}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DeepNavyBlue,
+                            modifier = Modifier.weight(1.2f)
+                        )
                         Text(
                             text = if (isUrdu) "وقت: ${paper.timeAllowed}" else "Time: ${paper.timeAllowed}",
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = DeepNavyBlue,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(0.8f)
                         )
                         Text(
-                            text = if (isUrdu) "کل نمبر: ${paper.totalMarks}" else "Total Marks: ${paper.totalMarks}",
-                            fontSize = 11.sp,
+                            text = if (isUrdu) "کل نمبر: ${paper.totalMarks}" else "Total: ${paper.totalMarks}",
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = DeepNavyBlue,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f)
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(0.6f)
                         )
                     }
                 }
 
                 Spacer(Modifier.height(8.dp))
-                HorizontalDivider(color = RoyalBlue, thickness = 1.dp)
-                Spacer(Modifier.height(8.dp))
 
-                // Instructions Pill
-                if (paper.instructions.isNotEmpty()) {
-                    Surface(shape = RoundedCornerShape(10.dp), color = DeepNavyBlue) {
+                // Questions Preview
+                paper.questions.forEachIndexed { qIdx, q ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
                         Text(
-                            text = if (isUrdu) "ہدایات:" else "Instructions:",
+                            text = "${qIdx + 1}. ${q.prompt}",
                             fontFamily = if (isUrdu) UrduNastaliqFamily else null,
-                            color = PureWhite,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = DeepNavyBlue,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "(${q.marks})",
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+                            color = DeepNavyBlue,
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
                     }
-                    Spacer(Modifier.height(4.dp))
-                    paper.instructions.forEachIndexed { i, line ->
+                    if (q.type == QuestionType.MCQ && q.options.isNotEmpty()) {
                         Text(
-                            text = "${i + 1}. $line",
-                            fontFamily = if (isUrdu) UrduNastaliqFamily else null,
-                            fontSize = 12.sp,
-                            color = DeepNavyBlue
+                            text = q.options.mapIndexed { oIdx, opt ->
+                                val lbl = if (isUrdu) listOf("الف", "ب", "ج", "د").getOrElse(oIdx) { "${oIdx + 1}" } else "${'A' + oIdx}"
+                                "($lbl) $opt"
+                            }.joinToString("   "),
+                            fontSize = 10.sp,
+                            color = RoyalBlue,
+                            modifier = Modifier.padding(start = 12.dp, bottom = 3.dp)
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
                 }
-
-                // Render Sections A (MCQs), B (Short), C (Long) with inline edit icon
-                val mcqs = paper.questions.filter { it.type == QuestionType.MCQ }
-                val shorts = paper.questions.filter { it.type == QuestionType.SHORT }
-                val longs = paper.questions.filter { it.type == QuestionType.LONG }
-                var runningQNum = 1
-
-                if (mcqs.isNotEmpty()) {
-                    PreviewSectionBanner(
-                        title = if (isUrdu) {
-                            "${QuestionType.MCQ.urduSectionTitle} (${mcqs.sumOf { it.marks }} نمبر)"
-                        } else {
-                            "${QuestionType.MCQ.englishSectionTitle} (${mcqs.sumOf { it.marks }} Marks)"
-                        },
-                        isUrdu = isUrdu
-                    )
-                    mcqs.forEachIndexed { idx, q ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${idx + 1}. ${q.prompt}  (${q.marks})",
-                                    fontFamily = if (isUrdu) UrduNastaliqFamily else null,
-                                    fontSize = 13.sp,
-                                    color = DeepNavyBlue,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                if (q.options.isNotEmpty()) {
-                                    Text(
-                                        text = q.options.mapIndexed { oIdx, o ->
-                                            val lbl = if (isUrdu) listOf("الف", "ب", "ج", "د").getOrElse(oIdx) { "${oIdx + 1}" } else "${'A' + oIdx}"
-                                            "($lbl) $o"
-                                        }.joinToString("   "),
-                                        fontSize = 12.sp,
-                                        color = RoyalBlue
-                                    )
-                                }
-                            }
-                            IconButton(onClick = { editQuestion = q }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Edit, contentDescription = "Edit Generated Question", tint = PrimaryBlue, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                    runningQNum += 1
-                }
-
-                if (shorts.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    PreviewSectionBanner(
-                        title = if (isUrdu) {
-                            "${QuestionType.SHORT.urduSectionTitle} (${shorts.sumOf { it.marks }} نمبر)"
-                        } else {
-                            "${QuestionType.SHORT.englishSectionTitle} (${shorts.sumOf { it.marks }} Marks)"
-                        },
-                        isUrdu = isUrdu
-                    )
-                    shorts.forEach { q ->
-                        val qNum = runningQNum++
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Text(
-                                text = if (isUrdu) "سوال $qNum: ${q.prompt}" else "Q.$qNum. ${q.prompt}",
-                                fontFamily = if (isUrdu) UrduNastaliqFamily else null,
-                                fontSize = 13.sp,
-                                color = DeepNavyBlue,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "(${q.marks})",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = DeepNavyBlue,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
-                            IconButton(onClick = { editQuestion = q }, modifier = Modifier.size(26.dp)) {
-                                Icon(Icons.Default.Edit, contentDescription = "Edit Generated Question", tint = PrimaryBlue, modifier = Modifier.size(15.dp))
-                            }
-                        }
-                    }
-                }
-
-                if (longs.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    PreviewSectionBanner(
-                        title = if (isUrdu) {
-                            "${QuestionType.LONG.urduSectionTitle} (${longs.sumOf { it.marks }} نمبر)"
-                        } else {
-                            "${QuestionType.LONG.englishSectionTitle} (${longs.sumOf { it.marks }} Marks)"
-                        },
-                        isUrdu = isUrdu
-                    )
-                    longs.forEach { q ->
-                        val qNum = runningQNum++
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Text(
-                                text = if (isUrdu) "سوال $qNum: ${q.prompt}" else "Q.$qNum. ${q.prompt}",
-                                fontFamily = if (isUrdu) UrduNastaliqFamily else null,
-                                fontSize = 13.sp,
-                                color = DeepNavyBlue,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "(${q.marks})",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = DeepNavyBlue,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
-                            IconButton(onClick = { editQuestion = q }, modifier = Modifier.size(26.dp)) {
-                                Icon(Icons.Default.Edit, contentDescription = "Edit Generated Question", tint = PrimaryBlue, modifier = Modifier.size(15.dp))
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = if (isUrdu) "اللہ آپ کا حامی و ناصر ہو" else "Best of Luck",
-                    fontFamily = if (isUrdu) UrduNastaliqFamily else null,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = DeepNavyBlue,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
 
-        Button(
-            onClick = onExportPdf,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-                .height(48.dp)
-                .testTag("paper_gen_export_pdf_btn"),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = DeepNavyBlue, contentColor = PureWhite)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(Icons.Default.PictureAsPdf, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Export / Share Official Paper PDF", fontWeight = FontWeight.Bold)
-        }
-    }
-
-    if (editQuestion != null) {
-        QuestionEditorDialog(
-            initialQuestion = editQuestion,
-            defaultType = editQuestion!!.type,
-            onDismiss = { editQuestion = null },
-            onSave = { updated ->
-                val nextQuestions = paper.questions.map { if (it.id == updated.id) updated else it }
-                onUpdatePaper(
-                    paper.copy(
-                        questions = nextQuestions,
-                        totalMarks = nextQuestions.sumOf { it.marks }
+            OutlinedButton(
+                onClick = onSaveToFirestore,
+                enabled = !isSaving,
+                modifier = Modifier.weight(1f).height(40.dp),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(
+                        imageVector = if (isSaved) Icons.Default.CheckCircle else Icons.Default.CloudUpload,
+                        contentDescription = null,
+                        tint = if (isSaved) SuccessGreen else RoyalBlue,
+                        modifier = Modifier.size(16.dp)
                     )
-                )
-                editQuestion = null
+                }
+                Spacer(Modifier.width(4.dp))
+                Text(if (isSaved) "Saved" else "Save to Cloud", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
-        )
+
+            Button(
+                onClick = onExportPdf,
+                modifier = Modifier.weight(1.3f).height(40.dp).testTag("paper_gen_export_pdf_btn"),
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = DeepNavyBlue, contentColor = PureWhite)
+            ) {
+                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Export Printable PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 
 @Composable
-private fun PreviewSectionBanner(title: String, isUrdu: Boolean) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Brush.horizontalGradient(listOf(PaleBlue, SoftBlue, PaleBlue)))
-            .border(0.75.dp, SkyBlue, RoundedCornerShape(8.dp))
-            .padding(vertical = 5.dp, horizontal = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = title,
-            fontFamily = if (isUrdu) UrduNastaliqFamily else null,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            color = DeepNavyBlue,
-            textAlign = TextAlign.Center
-        )
-    }
+private fun QuestionBankPickerDialog(
+    items: List<QuestionBankItem>,
+    onDismiss: () -> Unit,
+    onSelect: (QuestionBankItem) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.LibraryBooks, contentDescription = null, tint = RoyalBlue)
+                Spacer(Modifier.width(8.dp))
+                Text("Question Bank", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().height(320.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(items.size) { idx ->
+                    val q = items[idx]
+                    Card(
+                        shape = RoundedCornerShape(8.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, BlueSemantic.border)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${q.subjectName} • ${q.className} • [${q.type.label}]",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = PrimaryBlue
+                                )
+                                Text(
+                                    text = q.prompt,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Button(
+                                onClick = { onSelect(q) },
+                                shape = RoundedCornerShape(6.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("+ Add", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        }
+    )
 }
 
 @Composable
@@ -898,15 +780,16 @@ private fun QuestionEditorDialog(
         title = {
             Text(
                 text = if (initialQuestion == null) "Add Question" else "Edit Question",
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp
             )
         },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     QuestionType.entries.forEach { t ->
                         FilterChip(
                             selected = selectedType == t,
@@ -920,36 +803,28 @@ private fun QuestionEditorDialog(
                                     }
                                 }
                             },
-                            label = {
-                                Text(
-                                    when (t) {
-                                        QuestionType.MCQ -> "MCQ"
-                                        QuestionType.SHORT -> "Short"
-                                        QuestionType.LONG -> "Long"
-                                    },
-                                    fontSize = 11.sp
-                                )
-                            }
+                            label = { Text(t.label, fontSize = 10.sp) },
+                            modifier = Modifier.height(32.dp)
                         )
                     }
                 }
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
-                    label = { Text("Question Statement (English or Urdu)") },
+                    label = { Text("Question Statement", fontSize = 11.sp) },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth().testTag("q_editor_prompt")
                 )
                 if (selectedType == QuestionType.MCQ) {
-                    OutlinedTextField(value = optA, onValueChange = { optA = it }, label = { Text("Option A / الف") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("q_editor_opt_a"))
-                    OutlinedTextField(value = optB, onValueChange = { optB = it }, label = { Text("Option B / ب") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("q_editor_opt_b"))
-                    OutlinedTextField(value = optC, onValueChange = { optC = it }, label = { Text("Option C / ج") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("q_editor_opt_c"))
-                    OutlinedTextField(value = optD, onValueChange = { optD = it }, label = { Text("Option D / د") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("q_editor_opt_d"))
+                    OutlinedTextField(value = optA, onValueChange = { optA = it }, label = { Text("Option A", fontSize = 10.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("q_editor_opt_a"))
+                    OutlinedTextField(value = optB, onValueChange = { optB = it }, label = { Text("Option B", fontSize = 10.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("q_editor_opt_b"))
+                    OutlinedTextField(value = optC, onValueChange = { optC = it }, label = { Text("Option C", fontSize = 10.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("q_editor_opt_c"))
+                    OutlinedTextField(value = optD, onValueChange = { optD = it }, label = { Text("Option D", fontSize = 10.sp) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("q_editor_opt_d"))
                 }
                 OutlinedTextField(
                     value = marksText,
                     onValueChange = { marksText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Marks") },
+                    label = { Text("Marks", fontSize = 11.sp) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("q_editor_marks")
@@ -976,19 +851,11 @@ private fun QuestionEditorDialog(
                 enabled = prompt.isNotBlank(),
                 modifier = Modifier.testTag("q_editor_save_btn")
             ) {
-                Text("Save Question")
+                Text("Save")
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
-}
-
-internal fun resolveDisplayFileName(context: android.content.Context, uri: Uri): String? {
-    return runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        }
-    }.getOrNull()
 }

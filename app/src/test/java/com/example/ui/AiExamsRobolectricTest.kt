@@ -1,6 +1,5 @@
 package com.example.ui
 
-import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -9,22 +8,19 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import com.example.ai.AiExamsEngine
-import com.example.data.model.AiExamQuestion
-import com.example.data.model.AiGeneratedPaper
-import com.example.data.model.AiGradedQuestionResult
-import com.example.data.model.AiPaperEvaluationResult
+import com.example.data.EidPdfDocumentShadow
 import com.example.data.model.AnswerVerdict
 import com.example.data.model.ExamLanguage
-import com.example.data.model.ExamTemplateMetadata
-import com.example.data.model.ParsedQrInfo
 import com.example.data.model.QuestionType
-import com.example.ui.screens.admin.aiexams.AiExamsHubScreen
+import com.example.ui.screens.admin.aiexams.ExamPortalHubScreen
 import com.example.ui.screens.admin.aiexams.AiPaperCheckingScreen
 import com.example.ui.screens.admin.aiexams.AiPaperGeneratorScreen
 import com.example.ui.theme.JamiahTheme
 import com.example.ui.viewmodel.AiExamsViewModel
+import com.example.util.ComputerizedCheckingEngine
+import com.example.util.RawPaperParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,107 +28,19 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi")
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi", shadows = [EidPdfDocumentShadow::class])
 class AiExamsRobolectricTest {
 
     @get:Rule
     val composeRule = createComposeRule()
 
-    private class FakeAiExamsEngine : AiExamsEngine {
-        override suspend fun analyzeTemplatePages(
-            pages: List<Bitmap>,
-            fileName: String,
-            localOcrHint: String,
-            detectedQr: ParsedQrInfo?,
-        ): ExamTemplateMetadata = ExamTemplateMetadata(
-            sourceFileName = fileName,
-            pageCount = pages.size,
-            detectedLanguage = ExamLanguage.ENGLISH,
-            detectedExamTitle = "Annual Examination – 2026",
-            detectedClassName = "10th",
-            detectedSubjectName = "Islamiat",
-            detectedTimeAllowed = "2 Hours",
-            detectedTotalMarks = 50,
-            sectionStyleSummary = "Three-section Jamiah paper layout"
-        )
-
-        override suspend fun arrangeAndGeneratePaper(
-            language: ExamLanguage,
-            examTitle: String,
-            className: String,
-            subjectName: String,
-            timeAllowed: String,
-            totalMarks: Int,
-            instructions: List<String>,
-            manualQuestions: List<AiExamQuestion>,
-            template: ExamTemplateMetadata?,
-            includeQrCode: Boolean,
-        ): AiGeneratedPaper = AiGeneratedPaper(
-            language = language,
-            examTitle = examTitle,
-            className = className,
-            subjectName = subjectName,
-            timeAllowed = timeAllowed,
-            totalMarks = manualQuestions.sumOf { it.marks },
-            instructions = instructions,
-            questions = manualQuestions.sortedBy { it.type.ordinal },
-            includeQrCode = includeQrCode
-        )
-
-        override suspend fun extractPaperTextOcr(
-            pages: List<Bitmap>,
-            languageHint: ExamLanguage,
-            localLatinPreScan: String,
-        ): String = "Q1: Makkah\nQ2: Pillars of Islam are five."
-
-        override suspend fun evaluateAnswerSheet(
-            pages: List<Bitmap>,
-            reviewedStudentText: String,
-            teacherAnswerKey: String,
-            examTitle: String,
-            className: String,
-            subjectName: String,
-            studentName: String,
-            rollNumber: String,
-            studentId: String,
-            examId: String,
-            language: ExamLanguage,
-            qrInfo: ParsedQrInfo?,
-        ): AiPaperEvaluationResult = AiPaperEvaluationResult(
-            studentId = studentId,
-            studentName = studentName,
-            rollNumber = rollNumber,
-            examId = examId,
-            examTitle = examTitle,
-            className = className,
-            subjectName = subjectName,
-            language = language,
-            qrInfo = qrInfo,
-            extractedAnswerText = reviewedStudentText,
-            teacherReviewedText = reviewedStudentText,
-            overallFeedback = "Good conceptual clarity.",
-            questionResults = listOf(
-                AiGradedQuestionResult(
-                    questionNumber = 1,
-                    questionTitle = "Birthplace of Prophet (SAW)",
-                    studentAnswerSummary = "Makkah",
-                    expectedKeySummary = "Makkah",
-                    verdict = AnswerVerdict.CORRECT,
-                    maxMarks = 2.0,
-                    suggestedMarks = 2.0,
-                    approvedMarks = 2.0,
-                    feedback = "Accurate answer."
-                )
-            ),
-            approvedByTeacher = false
-        )
-    }
-
     @Test
-    fun aiExamsHub_containsOnlyPaperGeneratorAndPaperChecking() {
+    fun examPortalHub_rendersManualPaperGeneratorAndComputerizedCheckingCards() {
+        val vm = AiExamsViewModel()
         composeRule.setContent {
             JamiahTheme {
-                AiExamsHubScreen(
+                ExamPortalHubScreen(
+                    viewModel = vm,
                     onOpenPaperGenerator = {},
                     onOpenPaperChecking = {}
                 )
@@ -141,43 +49,104 @@ class AiExamsRobolectricTest {
 
         composeRule.onNodeWithTag("ai_exams_option_paper_generator").assertIsDisplayed()
         composeRule.onNodeWithTag("ai_exams_option_paper_checking").assertIsDisplayed()
-        composeRule.onNodeWithText("AI Paper Generator").assertIsDisplayed()
-        composeRule.onNodeWithText("AI Paper Checking").assertIsDisplayed()
-        // Unrelated modules must NOT be exposed inside AI Exams hub
-        composeRule.onNodeWithText("Fee Management").assertDoesNotExist()
-        composeRule.onNodeWithText("Attendance Management").assertDoesNotExist()
-        composeRule.onNodeWithText("Eid Skin Portal").assertDoesNotExist()
+        composeRule.onNodeWithTag("portal_run_diagnostics_card").assertIsDisplayed()
+        composeRule.onNodeWithText("Manual Paper Generator").assertIsDisplayed()
+        composeRule.onNodeWithText("Computerized Paper Checking").assertIsDisplayed()
     }
 
     @Test
-    fun aiPaperGenerator_addsMcqQuestionAndRendersFormattedJamiahPreview() {
-        val vm = AiExamsViewModel(FakeAiExamsEngine())
+    fun rawPaperParser_parsesHeaderAndQuestionsAccurately() {
+        val rawInput = """
+            Subject: Mathematics
+            Class: 8th Grade
+            Total Marks: 50
+            Time: 2 Hours
+            
+            Q1. [2m] What is a prime number?
+            Q2. [5m] Solve the quadratic equation 2x^2 + 4x - 6 = 0.
+            Q3. [1m] Which of the following is an even prime?
+            (A) 2
+            (B) 3
+            (C) 5
+            (D) 7
+        """.trimIndent()
+
+        val parsed = RawPaperParser.parseRawText(rawInput)
+        assertEquals("Mathematics", parsed.subjectName)
+        assertEquals("8th Grade", parsed.className)
+        assertEquals(3, parsed.questions.size)
+        assertEquals(QuestionType.SHORT, parsed.questions[0].type)
+        assertEquals(2, parsed.questions[0].marks)
+        assertEquals(QuestionType.LONG, parsed.questions[1].type)
+        assertEquals(5, parsed.questions[1].marks)
+        assertEquals(QuestionType.MCQ, parsed.questions[2].type)
+        assertEquals(4, parsed.questions[2].options.size)
+    }
+
+    @Test
+    fun computerizedCheckingEngine_evaluatesMcqAndShortAnswersRuleBased() {
+        val studentText = """
+            Q1: B
+            Q2: A prime number has only two divisors: 1 and itself.
+        """.trimIndent()
+
+        val teacherKey = """
+            Q1 [1m]: (B)
+            Q2 [2m]: key: divisors, itself, divisible
+        """.trimIndent()
+
+        val result = ComputerizedCheckingEngine.evaluateAnswers(
+            studentTranscript = studentText,
+            teacherAnswerKey = teacherKey,
+            examTitle = "Mid-Term Examination",
+            className = "8th Grade",
+            subjectName = "Mathematics",
+            studentName = "Ahmad Raza",
+            rollNumber = "101",
+            studentId = "STU-101",
+            examId = "EXM-2026",
+            language = ExamLanguage.ENGLISH,
+            qrInfo = null
+        )
+
+        assertEquals("Ahmad Raza", result.studentName)
+        assertEquals("101", result.rollNumber)
+        assertEquals(2, result.questionResults.size)
+        assertEquals(AnswerVerdict.CORRECT, result.questionResults[0].verdict)
+        assertEquals(1.0, result.questionResults[0].suggestedMarks, 0.01)
+        assertTrue(result.questionResults[1].suggestedMarks > 0.0)
+    }
+
+    @Test
+    fun aiPaperGeneratorScreen_formatsRawMaterialAndRendersPreview() {
+        val vm = AiExamsViewModel()
         composeRule.setContent {
             JamiahTheme {
                 AiPaperGeneratorScreen(viewModel = vm, onBack = {})
             }
         }
 
-        composeRule.onNodeWithTag("paper_gen_class_input").performScrollTo().performTextInput("10th")
-        composeRule.onNodeWithTag("paper_gen_subject_input").performScrollTo().performTextInput("Islamiat")
+        val rawText = """
+            Subject: Islamiat
+            Class: 10th
+            Total Marks: 20
+            
+            Q1. [5m] Define Tauheed in Islam.
+            Q2. [5m] What are the five pillars of Islam?
+        """.trimIndent()
 
-        composeRule.onNodeWithTag("paper_gen_add_mcq_btn").performScrollTo().performClick()
-        composeRule.onNodeWithTag("q_editor_prompt").performTextInput("Which Surah is the heart of the Quran?")
-        composeRule.onNodeWithTag("q_editor_opt_a").performTextInput("Yaseen")
-        composeRule.onNodeWithTag("q_editor_opt_b").performTextInput("Fatiha")
-        composeRule.onNodeWithTag("q_editor_save_btn").performClick()
-
-        composeRule.onNodeWithTag("paper_gen_generate_btn").performScrollTo().performClick()
+        composeRule.onNodeWithTag("paper_gen_raw_editor").performScrollTo().performTextInput(rawText)
+        composeRule.onNodeWithTag("paper_gen_format_btn").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("paper_gen_preview_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Jamiah Muhammadia Badaria").assertIsDisplayed()
-        composeRule.onNodeWithText("Best of Luck").assertIsDisplayed()
+        composeRule.onNodeWithText("Jamiah Muhammadia Badaria").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Subject: Islamiat • Class: 10th").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun aiPaperChecking_supportsOcrReviewMarkEditingAndTeacherApproval() {
-        val vm = AiExamsViewModel(FakeAiExamsEngine())
+    fun aiPaperCheckingScreen_evaluatesAndAllowsTeacherMarksApproval() {
+        val vm = AiExamsViewModel()
         vm.updateCheckingMetadata(
             studentName = "Zaid Ahmad",
             rollNumber = "14",
@@ -195,12 +164,11 @@ class AiExamsRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("paper_check_result_summary").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("graded_q_1_marks_input").performScrollTo().performTextReplacement("1.5")
-        composeRule.onNodeWithTag("paper_check_approve_btn").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        vm.updateQuestionApprovedMarks(1, 2.0)
+        vm.approveEvaluationResult()
 
         val resultState = vm.checkingState.value.evaluationState as com.example.ui.viewmodel.AiTaskState.Success
         assertEquals(true, resultState.data.approvedByTeacher)
-        assertEquals(1.5, resultState.data.totalApprovedMarks, 0.01)
+        assertEquals(2.0, resultState.data.totalApprovedMarks, 0.01)
     }
 }

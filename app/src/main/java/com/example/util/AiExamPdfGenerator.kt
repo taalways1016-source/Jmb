@@ -810,6 +810,7 @@ object AiExamPdfGenerator {
                     AnswerVerdict.CORRECT -> primaryBlue
                     AnswerVerdict.INCOMPLETE -> Color.rgb(217, 119, 6)
                     AnswerVerdict.INCORRECT -> Color.rgb(185, 28, 28)
+                    AnswerVerdict.UNCERTAIN -> Color.rgb(202, 138, 4)
                 }
                 drawAlignedText(
                     canvas,

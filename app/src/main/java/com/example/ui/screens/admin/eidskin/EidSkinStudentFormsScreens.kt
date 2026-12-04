@@ -1,5 +1,7 @@
 package com.example.ui.screens.admin.eidskin
 
+import android.net.Uri
+import com.example.ui.components.StudentPhotoCropDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.filled.Info
@@ -38,6 +41,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -300,24 +304,15 @@ fun EidSkinManualStudentFormScreen(
     }
     var processingImage by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
+    var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
+    var showCropDialog by remember { mutableStateOf(false) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            processingImage = true
-            formError = null
-            scope.launch {
-                val encoded = withContext(Dispatchers.IO) {
-                    ImageUtils.uriToCompressedBase64(context, uri, maxDim = 360, quality = 74)
-                }
-                processingImage = false
-                if (!encoded.isNullOrBlank()) {
-                    photoBase64 = encoded
-                } else {
-                    formError = "Could not process selected photo. Please try a different image."
-                }
-            }
+            pendingCropUri = uri
+            showCropDialog = true
         }
     }
 
@@ -403,6 +398,16 @@ fun EidSkinManualStudentFormScreen(
                     }
 
                     if (photoBase64.isNotBlank()) {
+                        IconButton(
+                            onClick = {
+                                pendingCropUri = null
+                                showCropDialog = true
+                            },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(Icons.Default.Crop, contentDescription = "Crop Photo", tint = palette.emeraldPrimary)
+                        }
+
                         TextButton(
                             onClick = { photoBase64 = "" },
                             modifier = Modifier.height(48.dp)
@@ -499,4 +504,21 @@ fun EidSkinManualStudentFormScreen(
             }
         }
     }
+
+    if (showCropDialog) {
+        StudentPhotoCropDialog(
+            imageUri = pendingCropUri,
+            imageBase64 = if (pendingCropUri == null) photoBase64 else null,
+            onDismiss = {
+                showCropDialog = false
+                pendingCropUri = null
+            },
+            onPhotoCropped = { cropped ->
+                photoBase64 = cropped
+                showCropDialog = false
+                pendingCropUri = null
+            }
+        )
+    }
 }
+

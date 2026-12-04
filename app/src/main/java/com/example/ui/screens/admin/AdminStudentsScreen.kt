@@ -1,5 +1,6 @@
 package com.example.ui.screens.admin
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -34,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
@@ -99,6 +101,7 @@ import com.example.ui.components.SectionCard
 import com.example.ui.components.StatMetricCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StudentAvatar
+import com.example.ui.components.StudentPhotoCropDialog
 import com.example.ui.theme.BlueSemantic
 import com.example.ui.theme.BrightBlue
 import com.example.ui.theme.PrimaryBlue
@@ -744,16 +747,15 @@ private fun StudentFormDialog(
             RollNumberGenerator.isDuplicateRollNumber(rollNumber, rollNumbers, excludeId)
     }
 
+    var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
+    var showCropDialog by remember { mutableStateOf(false) }
+
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val encoded = ImageUtils.uriToCompressedBase64(context, uri)
-            if (encoded != null) {
-                photoBase64 = encoded
-            } else {
-                Toast.makeText(context, "Could not process selected image.", Toast.LENGTH_SHORT).show()
-            }
+            pendingCropUri = uri
+            showCropDialog = true
         }
     }
 
@@ -773,7 +775,7 @@ private fun StudentFormDialog(
                     StudentAvatar(name = name.ifBlank { "S" }, photoBase64 = photoBase64, size = 56.dp)
                     Spacer(Modifier.width(12.dp))
                     OutlineBlueButton(
-                        text = if (photoBase64.isBlank()) "Pick Photo" else "Change Photo",
+                        text = if (photoBase64.isBlank()) "Pick & Crop Photo" else "Change Photo",
                         icon = Icons.Default.PhotoCamera,
                         onClick = {
                             photoPickerLauncher.launch(
@@ -781,6 +783,17 @@ private fun StudentFormDialog(
                             )
                         }
                     )
+                    if (photoBase64.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
+                        IconButton(
+                            onClick = {
+                                pendingCropUri = null
+                                showCropDialog = true
+                            }
+                        ) {
+                            Icon(Icons.Default.Crop, contentDescription = "Crop Student Photo", tint = PrimaryBlue)
+                        }
+                    }
                 }
 
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Student Name *") }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
@@ -905,6 +918,23 @@ private fun StudentFormDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+
+    if (showCropDialog) {
+        StudentPhotoCropDialog(
+            imageUri = pendingCropUri,
+            imageBase64 = if (pendingCropUri == null) photoBase64 else null,
+            onDismiss = {
+                showCropDialog = false
+                pendingCropUri = null
+            },
+            onPhotoCropped = { cropped ->
+                photoBase64 = cropped
+                showCropDialog = false
+                pendingCropUri = null
+                Toast.makeText(context, "Student photo updated and cropped!", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

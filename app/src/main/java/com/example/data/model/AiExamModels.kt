@@ -18,8 +18,9 @@ enum class QuestionType(val label: String, val urduSectionTitle: String, val eng
 
 enum class AnswerVerdict(val label: String, val urduLabel: String) {
     CORRECT("Correct", "درست"),
-    INCOMPLETE("Incomplete", "نامکمل"),
+    INCOMPLETE("Partial", "جزوی / نامکمل"),
     INCORRECT("Incorrect", "غلط"),
+    UNCERTAIN("Review Needed", "نظر ثانی درکار");
 }
 
 data class AiExamQuestion(
@@ -33,6 +34,22 @@ data class AiExamQuestion(
         QuestionType.LONG -> 10
     },
     val answerKeyHint: String = "",
+    val acceptedKeywords: List<String> = emptyList(),
+    val rubricPoints: List<String> = emptyList(),
+)
+
+data class QuestionBankItem(
+    val id: String = UUID.randomUUID().toString(),
+    val className: String = "10th",
+    val subjectName: String = "General",
+    val chapterName: String = "Chapter 1",
+    val examType: String = "Annual",
+    val type: QuestionType = QuestionType.SHORT,
+    val prompt: String = "",
+    val options: List<String> = emptyList(),
+    val marks: Int = 5,
+    val answerKey: String = "",
+    val keywords: List<String> = emptyList(),
 )
 
 data class ParsedQrInfo(
@@ -50,11 +67,6 @@ data class ParsedQrInfo(
 object QrInfoParser {
     private val controlCharRegex = Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uFFFD]")
 
-    /**
-     * Parses whatever structured fields genuinely exist inside a decoded QR payload without
-     * fabricating missing attributes. Returns [ParsedQrInfo.isValid] = false on blank,
-     * binary/corrupt, or unreadable data.
-     */
     fun parse(rawValue: String?, formatLabel: String = "QR_CODE"): ParsedQrInfo {
         val raw = rawValue?.trim().orEmpty()
         if (raw.isEmpty()) {
@@ -76,7 +88,6 @@ object QrInfoParser {
 
         val fields = linkedMapOf<String, String>()
 
-        // 1. Try JSON payload first
         if (raw.startsWith("{") && raw.endsWith("}")) {
             val jsonParsed = runCatching {
                 val obj = JSONObject(raw)
@@ -98,7 +109,6 @@ object QrInfoParser {
                 )
             }
         } else {
-            // 2. Try URI query params or pipe/semicolon/newline/comma delimited key=value or key:value pairs
             val queryPart = raw.substringAfter("?", raw)
             val tokens = queryPart.split('&', '|', ';', '\n')
                 .map { it.trim() }
@@ -121,7 +131,6 @@ object QrInfoParser {
                 }
             }
             if (foundPairs == 0 && !raw.startsWith("http", ignoreCase = true)) {
-                // Single plain identifier — expose strictly as raw/paperInfo if non-corrupt ASCII/Unicode
                 if (raw.length > 512) {
                     return ParsedQrInfo(
                         rawValue = raw.take(120),
@@ -209,6 +218,7 @@ data class AiGeneratedPaper(
     val questions: List<AiExamQuestion> = emptyList(),
     val includeQrCode: Boolean = true,
     val templateSummary: String = "",
+    val rawPastedText: String = "",
 )
 
 data class AiGradedQuestionResult(
@@ -221,6 +231,7 @@ data class AiGradedQuestionResult(
     val suggestedMarks: Double,
     val approvedMarks: Double,
     val feedback: String,
+    val isUncertain: Boolean = false,
 )
 
 data class AiPaperEvaluationResult(
@@ -244,4 +255,22 @@ data class AiPaperEvaluationResult(
     val totalApprovedMarks: Double get() = questionResults.sumOf { it.approvedMarks }
     val percentage: Double
         get() = if (totalMaxMarks > 0.0) (totalApprovedMarks / totalMaxMarks) * 100.0 else 0.0
+    val correctCount: Int get() = questionResults.count { it.verdict == AnswerVerdict.CORRECT }
+    val partialCount: Int get() = questionResults.count { it.verdict == AnswerVerdict.INCOMPLETE }
+    val incorrectCount: Int get() = questionResults.count { it.verdict == AnswerVerdict.INCORRECT }
+    val uncertainCount: Int get() = questionResults.count { it.isUncertain || it.verdict == AnswerVerdict.UNCERTAIN }
 }
+
+enum class DiagnosticStatus {
+    PENDING,
+    PASSED,
+    FAILED
+}
+
+data class DiagnosticItem(
+    val id: Int,
+    val title: String,
+    val description: String,
+    val status: DiagnosticStatus = DiagnosticStatus.PENDING,
+    val detailMessage: String = "",
+)
