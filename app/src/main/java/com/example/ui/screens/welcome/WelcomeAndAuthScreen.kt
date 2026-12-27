@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -93,6 +94,7 @@ import com.example.ui.components.RotatingOfficialLogoLoader
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.ThemeToggleIconButton
+import com.example.ui.components.compactDrawerWidth
 import com.example.ui.theme.LocalThemeController
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.StatusAbsent
@@ -154,6 +156,7 @@ fun SplashScreen() {
 fun WelcomeScreen(
     settings: InstituteSettings,
     onOpenPublicResultPortal: () -> Unit,
+    onOpenCardVerification: () -> Unit = {},
     onAuthSuccess: () -> Unit,
     portalLoginMode: PortalLoginMode = PortalLoginMode.STUDENT,
     onSelectLoginMode: (PortalLoginMode) -> Unit = {},
@@ -162,11 +165,44 @@ fun WelcomeScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val isDark = LocalThemeController.current.isDarkTheme
     var authError by remember { mutableStateOf<String?>(null) }
+    var authErrorRetryable by remember { mutableStateOf(false) }
+    var isAuthLoading by remember { mutableStateOf(false) }
+    var retryNonce by remember { mutableIntStateOf(0) }
     var selectedPortalTab by rememberSaveable {
-        mutableIntStateOf(if (portalLoginMode == PortalLoginMode.ADMIN) 1 else 0)
+        mutableIntStateOf(
+            when (portalLoginMode) {
+                PortalLoginMode.ADMIN -> 1
+                PortalLoginMode.TEACHER -> 2
+                PortalLoginMode.MUHTAMIM -> 3
+                PortalLoginMode.DEPARTMENT_HEAD -> 4
+                else -> 0
+            }
+        )
     }
 
-    BackHandler(enabled = drawerState.isOpen) {
+    val currentMode = when (selectedPortalTab) {
+        1 -> PortalLoginMode.ADMIN
+        2 -> PortalLoginMode.TEACHER
+        3 -> PortalLoginMode.MUHTAMIM
+        4 -> PortalLoginMode.DEPARTMENT_HEAD
+        else -> PortalLoginMode.STUDENT
+    }
+    val activePortalTitle = when (selectedPortalTab) {
+        1 -> "Administrator Login"
+        2 -> "Teacher Portal Login"
+        3 -> "Muhtamim Portal Login"
+        4 -> "Management Portal Login"
+        else -> "Student Portal Login"
+    }
+    val activePortalSubtitle = when (selectedPortalTab) {
+        1 -> "Authorized administrator Google verification"
+        2 -> "Assigned faculty class & Hifz workspace"
+        3 -> "Executive Madrasah leadership access"
+        4 -> "Department head & staff authorized portal"
+        else -> "Connected automatically to institute cloud"
+    }
+
+    BackHandler(enabled = drawerState.isOpen && !isAuthLoading) {
         scope.launch { drawerState.close() }
     }
 
@@ -184,6 +220,7 @@ fun WelcomeScreen(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(
+                modifier = Modifier.compactDrawerWidth(),
                 drawerContainerColor = MaterialTheme.colorScheme.surface,
                 windowInsets = WindowInsets.safeDrawing
             ) {
@@ -240,6 +277,18 @@ fun WelcomeScreen(
                             .padding(NavigationDrawerItemDefaults.ItemPadding)
                             .testTag("welcome_drawer_public_portal")
                     )
+                    NavigationDrawerItem(
+                        label = { Text("Verify Student ID Card (QR)") },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            onOpenCardVerification()
+                        },
+                        icon = { Icon(Icons.Default.QrCodeScanner, contentDescription = null) },
+                        modifier = Modifier
+                            .padding(NavigationDrawerItemDefaults.ItemPadding)
+                            .testTag("welcome_drawer_verify_id_card")
+                    )
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         color = MaterialTheme.colorScheme.outlineVariant
@@ -275,7 +324,8 @@ fun WelcomeScreen(
                             Icon(
                                 imageVector = Icons.Default.Menu,
                                 contentDescription = "Open navigation menu",
-                                tint = if (isDark) Color(0xFF93C5FD) else Color(0xFF0E3872)
+                                tint = if (isDark) Color(0xFF93C5FD) else Color(0xFF0E3872),
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                         Text(
@@ -308,11 +358,11 @@ fun WelcomeScreen(
                             .padding(bottom = 26.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Hero Islamic Skyline + Hanging Golden Lanterns + User-Provided Crest Logo
+                        // Hero Islamic Skyline + Hanging Golden Lanterns + Official High-Res Jamiah Logo
                         IslamicSkylineHeroSection(
                             isDark = isDark,
-                            logoResId = R.drawable.logo_jamiah_login_crest,
-                            logoSize = 152.dp
+                            logoResId = R.drawable.logo_jamiah_official,
+                            logoSize = 148.dp
                         )
 
                         Spacer(Modifier.height(4.dp))
@@ -367,7 +417,7 @@ fun WelcomeScreen(
                                 .padding(horizontal = 18.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // Frosted Login Header Card with User-Provided Logo + Vertical Divider
+                            // Frosted Login Header Card with Official High-Res Logo + Vertical Divider
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(22.dp),
@@ -381,13 +431,11 @@ fun WelcomeScreen(
                                         .padding(horizontal = 16.dp, vertical = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.logo_jamiah_login_crest),
-                                        contentDescription = "Jamiah Muhammadia Badaria Crest",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .size(66.dp)
-                                            .testTag("welcome_portal_logo")
+                                    com.example.ui.components.OfficialInstituteLogo(
+                                        size = 64.dp,
+                                        cornerRadius = 14.dp,
+                                        showBorder = true,
+                                        modifier = Modifier.testTag("welcome_portal_logo")
                                     )
                                     Spacer(Modifier.width(14.dp))
                                     Box(
@@ -401,7 +449,7 @@ fun WelcomeScreen(
                                     Spacer(Modifier.width(14.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = if (selectedPortalTab == 0) "Student Portal Login" else "Administrator Login",
+                                            text = activePortalTitle,
                                             fontSize = 19.sp,
                                             lineHeight = 24.sp,
                                             fontWeight = FontWeight.Bold,
@@ -409,11 +457,7 @@ fun WelcomeScreen(
                                         )
                                         Spacer(Modifier.height(2.dp))
                                         Text(
-                                            text = if (selectedPortalTab == 0) {
-                                                "Connected automatically to institute cloud"
-                                            } else {
-                                                "Authorized administrator Google verification"
-                                            },
+                                            text = activePortalSubtitle,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = mutedInk
                                         )
@@ -432,8 +476,10 @@ fun WelcomeScreen(
                                     selected = selectedPortalTab == 0,
                                     isDark = isDark,
                                     onClick = {
+                                        if (isAuthLoading) return@WelcomeModeToggleTile
                                         selectedPortalTab = 0
                                         authError = null
+                                        authErrorRetryable = false
                                         onSelectLoginMode(PortalLoginMode.STUDENT)
                                     },
                                     modifier = Modifier
@@ -446,14 +492,64 @@ fun WelcomeScreen(
                                     selected = selectedPortalTab == 1,
                                     isDark = isDark,
                                     onClick = {
+                                        if (isAuthLoading) return@WelcomeModeToggleTile
                                         selectedPortalTab = 1
                                         authError = null
+                                        authErrorRetryable = false
                                         onSelectLoginMode(PortalLoginMode.ADMIN)
                                     },
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("welcome_admin_tab")
                                 )
+                            }
+
+                            // Additional Authorized Portals: Teacher, Muhtamim & Management
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    Triple(2, "Teacher", PortalLoginMode.TEACHER),
+                                    Triple(3, "Muhtamim", PortalLoginMode.MUHTAMIM),
+                                    Triple(4, "Management", PortalLoginMode.DEPARTMENT_HEAD),
+                                ).forEach { (tabIdx, chipLabel, mode) ->
+                                    val selected = selectedPortalTab == tabIdx
+                                    Surface(
+                                        onClick = {
+                                            if (isAuthLoading) return@Surface
+                                            selectedPortalTab = tabIdx
+                                            authError = null
+                                            authErrorRetryable = false
+                                            onSelectLoginMode(mode)
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("welcome_portal_chip_${chipLabel.lowercase()}"),
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (selected) {
+                                            if (isDark) Color(0xFF1E3A6D) else Color(0xFF0C2E5E)
+                                        } else {
+                                            frostedCardBg
+                                        },
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) Color(0xFFD4AF37) else frostedCardBorder
+                                        )
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                                            Text(
+                                                text = chipLabel,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = if (selected) PureWhite else primaryInk,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             // Two Side-by-Side Feature Cards
@@ -500,35 +596,56 @@ fun WelcomeScreen(
                             }
 
                             if (authError != null) {
-                                ErrorNoticeCard(message = authError!!)
+                                ErrorNoticeCard(
+                                    message = authError!!,
+                                    retryLabel = if (com.example.auth.AuthErrorFormatter.isUrduLocale()) "دوبارہ کوشش کریں" else "Retry",
+                                    onRetry = if (authErrorRetryable) {
+                                        {
+                                            authError = null
+                                            authErrorRetryable = false
+                                            retryNonce += 1
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    testTag = "welcome_auth_error_card"
+                                )
                             }
 
                             // Frosted White Google Sign-In Pill Button
-                            if (selectedPortalTab == 0) {
-                                FrostedGoogleSignInPillButton(
-                                    label = "Student Sign in with Google",
-                                    testTag = "student_google_sign_in_button",
-                                    isDark = isDark,
-                                    onAuthSuccess = {
-                                        onSelectLoginMode(PortalLoginMode.STUDENT)
-                                        authError = null
-                                        onAuthSuccess()
-                                    },
-                                    onAuthError = { err -> authError = err }
-                                )
-                            } else {
-                                FrostedGoogleSignInPillButton(
-                                    label = "Administrator Sign in with Google",
-                                    testTag = "admin_google_sign_in_button",
-                                    isDark = isDark,
-                                    onAuthSuccess = {
-                                        onSelectLoginMode(PortalLoginMode.ADMIN)
-                                        authError = null
-                                        onAuthSuccess()
-                                    },
-                                    onAuthError = { err -> authError = err }
-                                )
+                            val signInButtonLabel = when (selectedPortalTab) {
+                                1 -> "Administrator Sign in with Google"
+                                2 -> "Teacher Sign in with Google"
+                                3 -> "Muhtamim Sign in with Google"
+                                4 -> "Management Sign in with Google"
+                                else -> "Student Sign in with Google"
                             }
+                            val signInButtonTag = when (selectedPortalTab) {
+                                1 -> "admin_google_sign_in_button"
+                                2 -> "teacher_google_sign_in_button"
+                                3 -> "muhtamim_google_sign_in_button"
+                                4 -> "management_google_sign_in_button"
+                                else -> "student_google_sign_in_button"
+                            }
+                            FrostedGoogleSignInPillButton(
+                                label = signInButtonLabel,
+                                testTag = signInButtonTag,
+                                isDark = isDark,
+                                retryNonce = retryNonce,
+                                onLoadingChange = { loading -> isAuthLoading = loading },
+                                onAuthFailureInfo = { info ->
+                                    authErrorRetryable = info.isRetryable || info.isNetworkError || info.isTimeout
+                                },
+                                onAuthSuccess = {
+                                    onSelectLoginMode(currentMode)
+                                    authError = null
+                                    authErrorRetryable = false
+                                    onAuthSuccess()
+                                },
+                                onAuthError = { err ->
+                                    authError = err
+                                }
+                            )
 
                             // Public Online Result Portal Frosted Card
                             Surface(
@@ -597,6 +714,31 @@ fun WelcomeScreen(
                                         onClick = onOpenPublicResultPortal,
                                         modifier = Modifier.testTag("open_public_result_portal_button")
                                     )
+
+                                    Spacer(Modifier.height(10.dp))
+
+                                    OutlinedButton(
+                                        onClick = onOpenCardVerification,
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.2.dp, if (isDark) Color(0xFF60A5FA) else Color(0xFF0097B2)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("open_card_verification_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.QrCodeScanner,
+                                            contentDescription = null,
+                                            tint = if (isDark) Color(0xFF60A5FA) else Color(0xFF0C2E5E),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "Verify Student ID Card (QR)",
+                                            color = if (isDark) Color(0xFF60A5FA) else Color(0xFF0C2E5E),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -618,6 +760,22 @@ fun WelcomeScreen(
                     }
                 }
             }
+
+            // Centered premium 3D Y-axis flipping logo overlay during active authentication
+            com.example.ui.components.JmbPremiumLoadingOverlay(
+                visible = isAuthLoading,
+                message = com.example.auth.AuthErrorFormatter.portalConnectingMessage(
+                    when (selectedPortalTab) {
+                        1 -> "Admin Portal"
+                        2 -> "Teacher Portal"
+                        3 -> "Muhtamim Portal"
+                        4 -> "Management Portal"
+                        else -> "Student Portal"
+                    }
+                ),
+                subtitle = instituteTitle,
+                testTag = "welcome_auth_loading_overlay"
+            )
         }
     }
 }
@@ -770,6 +928,13 @@ fun StudentAccountClaimScreen(
                     Text("Sign Out & Switch Google Account")
                 }
             }
+
+            com.example.ui.components.JmbPremiumLoadingOverlay(
+                visible = isLoading,
+                message = if (com.example.auth.AuthErrorFormatter.isUrduLocale()) "طالب علم کا اکاؤنٹ لنک ہو رہا ہے..." else "Linking student account...",
+                subtitle = "Jamiah Muhammadia Badaria",
+                testTag = "claim_loading_overlay"
+            )
         }
     }
 }
@@ -941,6 +1106,104 @@ fun AdminAccessDeniedScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TeacherAccessDeniedScreen(
+    email: String,
+    message: String,
+    onSwitchToStudentPortal: () -> Unit,
+    onSwitchToAdminPortal: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("Teacher Portal Access", style = MaterialTheme.typography.titleMedium) },
+                actions = { ThemeToggleIconButton(testTag = "teacher_denied_theme_toggle_button") },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+            )
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            SectionCard(modifier = Modifier.widthIn(max = 520.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    OfficialInstituteLogo(size = 84.dp, cornerRadius = 20.dp)
+                    Spacer(Modifier.height(16.dp))
+                    Icon(
+                        imageVector = Icons.Default.Block,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(44.dp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Teacher Access Not Approved",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (email.isNotBlank()) {
+                        Text(
+                            text = "Signed in as $email",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Button(
+                        onClick = onSwitchToStudentPortal,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("teacher_denied_switch_student_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.School, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Continue to Student Portal")
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { AuthManager.signOut(credentialManager, scope) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("teacher_denied_sign_out_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sign Out & Switch Account")
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun SessionResolvingScreen(message: String = "Loading Jamiah Muhammadia Badaria...") {
     Scaffold(
@@ -953,12 +1216,109 @@ fun SessionResolvingScreen(message: String = "Loading Jamiah Muhammadia Badaria.
                 .padding(padding),
             contentAlignment = Alignment.Center
         ) {
-            RotatingOfficialLogoLoader(
-                size = 92.dp,
+            com.example.ui.components.Jmb3DFlipLogoLoader(
+                size = 96.dp,
                 message = message,
                 modifier = Modifier.padding(24.dp),
                 testTag = "session_resolving_rotating_logo"
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SessionErrorScreen(
+    message: String,
+    isNetworkError: Boolean = false,
+    isTimeout: Boolean = false,
+    onRetry: () -> Unit,
+    onOpenPublicPortal: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val isUrdu = com.example.auth.AuthErrorFormatter.isUrduLocale()
+    val heading = when {
+        isTimeout -> if (isUrdu) "رابطے کا وقت ختم ہو گیا" else "Connection Timed Out"
+        isNetworkError -> if (isUrdu) "انٹرنیٹ کنکشن کی خرابی" else "Network Connection Error"
+        else -> if (isUrdu) "تصدیق میں مسئلہ آیا" else "Verification Failed"
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("Jamiah Muhammadia Badaria", style = MaterialTheme.typography.titleMedium) },
+                actions = { ThemeToggleIconButton(testTag = "session_error_theme_toggle_button") },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+            )
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp)
+                .testTag("session_error_screen"),
+            contentAlignment = Alignment.Center
+        ) {
+            SectionCard(modifier = Modifier.widthIn(max = 520.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OfficialInstituteLogo(size = 80.dp, cornerRadius = 18.dp)
+                    Text(
+                        text = heading,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center
+                    )
+                    ErrorNoticeCard(
+                        message = message,
+                        retryLabel = if (isUrdu) "دوبارہ کوشش کریں" else "Retry",
+                        onRetry = onRetry,
+                        testTag = "session_error_notice_card"
+                    )
+                    Button(
+                        onClick = onRetry,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("session_error_retry_button")
+                    ) {
+                        Text(if (isUrdu) "دوبارہ تصدیق کریں" else "Retry Verification")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenPublicPortal,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("session_error_public_portal_button")
+                    ) {
+                        Text(if (isUrdu) "پبلک رزلٹ پورٹل" else "Open Public Result Portal")
+                    }
+                    OutlinedButton(
+                        onClick = { AuthManager.signOut(credentialManager, scope) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("session_error_sign_out_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (isUrdu) "سائن آؤٹ کریں" else "Sign Out & Switch Account")
+                    }
+                }
+            }
         }
     }
 }

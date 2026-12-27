@@ -9,6 +9,7 @@ import android.graphics.Matrix
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.YuvImage
+import android.media.Image
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -16,6 +17,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -141,6 +143,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 private const val SCANNER_TAG = "LiveDocumentScanner"
+
+@androidx.annotation.OptIn(ExperimentalGetImage::class)
+private fun extractMediaImage(imageProxy: ImageProxy): Image? = imageProxy.image
 
 @Composable
 fun LiveDocumentScannerScreen(
@@ -416,7 +421,7 @@ fun LiveDocumentScannerScreen(
                                 }
 
                                 // Throttled local QR detection directly from CameraX mediaImage
-                                val mediaImage = imageProxy.image
+                                val mediaImage = extractMediaImage(imageProxy)
                                 if (mediaImage != null && now - lastQrScanMs >= 280L) {
                                     lastQrScanMs = now
                                     val inputImg = InputImage.fromMediaImage(
@@ -537,11 +542,10 @@ fun LiveDocumentScannerScreen(
                     modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.logo_jamiah_official),
-                        contentDescription = "Jamiah Logo",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(44.dp)
+                    com.example.ui.components.OfficialInstituteLogo(
+                        size = 42.dp,
+                        cornerRadius = 10.dp,
+                        showBorder = false,
                     )
                     Spacer(Modifier.width(8.dp))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -79,6 +79,7 @@ import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SkyBlue
+import com.example.ui.theme.UrduNastaliqFamily
 import com.example.util.ImageUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -119,27 +120,29 @@ fun StudentPhotoCropDialog(
     LaunchedEffect(imageUri, imageBase64) {
         isLoading = true
         errorMessage = null
-        withContext(Dispatchers.IO) {
-            try {
-                val bmp = when {
-                    imageUri != null -> ImageUtils.loadBitmapFromUri(context, imageUri, maxDim = 1200)
-                    !imageBase64.isNullOrBlank() -> ImageUtils.decodeBase64Scaled(imageBase64, maxDim = 1200)
-                    else -> null
-                }
-                withContext(Dispatchers.Main) {
-                    if (bmp != null) {
-                        sourceBitmap = bmp
-                    } else {
-                        errorMessage = "Could not load image for cropping."
+        try {
+            val bmp = kotlinx.coroutines.withTimeout(15_000L) {
+                withContext(Dispatchers.IO) {
+                    when {
+                        imageUri != null -> ImageUtils.loadBitmapFromUri(context, imageUri, maxDim = 1200)
+                        !imageBase64.isNullOrBlank() -> ImageUtils.decodeBase64Scaled(imageBase64, maxDim = 1200)
+                        else -> null
                     }
-                    isLoading = false
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    errorMessage = e.localizedMessage ?: "Failed to load image."
-                    isLoading = false
                 }
             }
+            if (bmp != null) {
+                sourceBitmap = bmp
+            } else {
+                errorMessage = "Could not load image for cropping."
+            }
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            errorMessage = "Image loading timed out. Please try selecting the photo again."
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            errorMessage = e.localizedMessage ?: "Failed to load image."
+        } finally {
+            isLoading = false
         }
     }
 
@@ -187,6 +190,7 @@ fun StudentPhotoCropDialog(
                             Text(
                                 text = "طالب علم کی تصویر کاٹیں اور سیدھی کریں",
                                 style = MaterialTheme.typography.labelSmall,
+                                fontFamily = UrduNastaliqFamily,
                                 color = Color.Gray
                             )
                         }
@@ -543,7 +547,7 @@ fun StudentPhotoCropDialog(
                                     strokeWidth = 2.dp
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text("Processing...", color = PureWhite)
+                                Text("Saving...", color = PureWhite)
                             } else {
                                 Icon(Icons.Default.Check, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))

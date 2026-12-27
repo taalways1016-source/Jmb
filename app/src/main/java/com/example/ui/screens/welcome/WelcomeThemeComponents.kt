@@ -39,8 +39,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -252,15 +254,39 @@ fun IslamicSkylineHeroSection(
             )
         }
 
-        // User-provided Jamiah crest logo centered on the skyline
-        Image(
-            painter = painterResource(id = logoResId),
-            contentDescription = "Jamiah Muhammadia Badaria Official Logo",
-            contentScale = ContentScale.Fit,
+        // Official high-resolution Jamiah logo centered on the skyline (never blurred)
+        val heroCtx = LocalContext.current
+        val heroLogoBmp = remember(heroCtx) { com.example.util.ImageUtils.loadOfficialLogoBitmap(heroCtx) }
+        Surface(
             modifier = Modifier
                 .size(logoSize)
-                .testTag("welcome_hero_logo")
-        )
+                .testTag("welcome_hero_logo"),
+            shape = androidx.compose.foundation.shape.CircleShape,
+            color = Color.White,
+            shadowElevation = 8.dp,
+            border = androidx.compose.foundation.BorderStroke(2.5.dp, Color(0xFFD89B1E).copy(alpha = 0.72f))
+        ) {
+            if (heroLogoBmp != null && logoResId == com.example.R.drawable.logo_jamiah_official) {
+                Image(
+                    bitmap = heroLogoBmp.asImageBitmap(),
+                    contentDescription = "Jamiah Muhammadia Badaria Official Logo",
+                    contentScale = ContentScale.Fit,
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(6.dp)
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = logoResId),
+                    contentDescription = "Jamiah Muhammadia Badaria Official Logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(6.dp)
+                )
+            }
+        }
     }
 }
 
@@ -619,6 +645,9 @@ fun FrostedGoogleSignInPillButton(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     modifier: Modifier = Modifier,
+    retryNonce: Int = 0,
+    onLoadingChange: (Boolean) -> Unit = {},
+    onAuthFailureInfo: ((com.example.auth.AuthFailureInfo) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() ?: context }
@@ -626,31 +655,50 @@ fun FrostedGoogleSignInPillButton(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
 
-    val pillBg = if (isDark) Color(0xFF152A4A) else PureWhite.copy(alpha = 0.96f)
-    val pillBorder = if (isDark) Color(0xFF335990) else Color(0xFFC0DAF8)
-    val ink = if (isDark) PureWhite else Color(0xFF0A2240)
-
-    Surface(
-        onClick = {
-            if (isLoading) return@Surface
+    val startSignIn = {
+        if (!isLoading && !AuthManager.isSignInInProgress()) {
             isLoading = true
+            onLoadingChange(true)
             AuthManager.onGoogleSignInClicked(
                 context = activity,
                 credentialManager = credentialManager,
                 onAuthSuccess = {
                     isLoading = false
+                    onLoadingChange(false)
                     onAuthSuccess()
                 },
                 onAuthError = { err ->
                     isLoading = false
+                    onLoadingChange(false)
                     onAuthError(err)
                 },
                 scope = scope,
                 onAuthCancelled = {
                     isLoading = false
+                    onLoadingChange(false)
+                },
+                onAuthFailureInfo = onAuthFailureInfo,
+                onFinished = {
+                    isLoading = false
+                    onLoadingChange(false)
                 }
             )
-        },
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(retryNonce) {
+        if (retryNonce > 0) {
+            startSignIn()
+        }
+    }
+
+    val pillBg = if (isDark) Color(0xFF152A4A) else PureWhite.copy(alpha = 0.96f)
+    val pillBorder = if (isDark) Color(0xFF335990) else Color(0xFFC0DAF8)
+    val ink = if (isDark) PureWhite else Color(0xFF0A2240)
+
+    Surface(
+        onClick = startSignIn,
+        enabled = !isLoading,
         modifier = modifier
             .fillMaxWidth()
             .height(54.dp)
@@ -668,10 +716,14 @@ fun FrostedGoogleSignInPillButton(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (isLoading) {
-                RotatingOfficialLogoLoader(size = 22.dp, testTag = "${testTag}_loader")
+                com.example.ui.components.Jmb3DFlipLogoLoader(
+                    size = 26.dp,
+                    showShadow = false,
+                    testTag = "${testTag}_loader"
+                )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "Connecting to Google...",
+                    text = if (com.example.auth.AuthErrorFormatter.isUrduLocale()) "گوگل سے منسلک ہو رہا ہے..." else "Connecting to Google...",
                     style = MaterialTheme.typography.titleSmall,
                     color = ink,
                     fontWeight = FontWeight.SemiBold,

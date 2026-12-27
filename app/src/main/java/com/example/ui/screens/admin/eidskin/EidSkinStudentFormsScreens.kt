@@ -69,6 +69,8 @@ import com.example.data.model.EidSkinStudent
 import com.example.data.model.Student
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.UrduNastaliqFamily
+import com.example.ui.theme.urduAwareFontFamily
 import com.example.ui.viewmodel.AdminViewModel
 import com.example.util.ImageUtils
 import kotlinx.coroutines.Dispatchers
@@ -425,8 +427,9 @@ fun EidSkinManualStudentFormScreen(
                         studentName = it
                         formError = null
                     },
-                    label = { Text("Student Name * (طالب علم کا نام)") },
+                    label = { Text("Student Name * (طالب علم کا نام)", fontFamily = UrduNastaliqFamily) },
                     placeholder = { Text("e.g., Muhammad Ahmad") },
+                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = urduAwareFontFamily(studentName)),
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(

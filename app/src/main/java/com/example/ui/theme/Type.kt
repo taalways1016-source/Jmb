@@ -1,6 +1,9 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -15,16 +18,31 @@ val InterFontFamily = FontFamily(
     Font(R.font.inter, FontWeight.Bold)
 )
 
-// Kept for the authentic Urdu Result Card and Urdu Portal headings
-val UrduNastaliqFamily = FontFamily(
+// Bundled fallback only when licensed JameelNooriNastaleeq.ttf cannot be loaded
+val NotoNastaliqFallbackFamily = FontFamily(
     Font(R.font.noto_nastaliq_urdu, FontWeight.Normal),
+    Font(R.font.noto_nastaliq_urdu, FontWeight.Medium),
+    Font(R.font.noto_nastaliq_urdu, FontWeight.SemiBold),
     Font(R.font.noto_nastaliq_urdu, FontWeight.Bold)
 )
+
+// Primary Urdu font family across the entire app; initialized to JameelNooriNastaleeq.ttf
+// by UrduDateSheetFontProvider.ensureInitialized(context), with NotoNastaliqFallbackFamily as fallback.
+var UrduNastaliqFamily: FontFamily by mutableStateOf(NotoNastaliqFallbackFamily)
+    internal set
 
 val UrduNaskhFamily = FontFamily(
     Font(R.font.noto_naskh_arabic, FontWeight.Normal),
     Font(R.font.noto_naskh_arabic, FontWeight.Bold)
 )
+
+private val URDU_CHAR_REGEX = Regex("[\\u0600-\\u06FF\\u0750-\\u077F\\uFB50-\\uFDFF\\uFE70-\\uFEFF]")
+
+fun containsUrduScript(text: String?): Boolean =
+    !text.isNullOrBlank() && URDU_CHAR_REGEX.containsMatchIn(text)
+
+fun urduAwareFontFamily(text: String?, fallback: FontFamily? = null): FontFamily? =
+    if (containsUrduScript(text)) UrduNastaliqFamily else fallback
 
 val Typography = Typography(
     // Main Page / Welcome Hero Titles

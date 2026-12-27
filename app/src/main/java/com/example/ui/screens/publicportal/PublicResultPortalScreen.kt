@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.LockClock
 import androidx.compose.material.icons.filled.Search
@@ -59,7 +60,6 @@ import com.example.data.model.InstituteSettings
 import com.example.data.model.PublicExam
 import com.example.data.model.PublicResult
 import com.example.ui.components.ErrorNoticeCard
-import com.example.ui.components.GlobalLogoLoadingOverlay
 import com.example.ui.components.OfficialInstituteLogo
 import com.example.ui.components.OfficialUrduResultCard
 import com.example.ui.components.RotatingOfficialLogoLoader
@@ -126,6 +126,18 @@ fun PublicResultPortalScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            if (uiState.rollNumberQuery.isNotBlank()) onSearch()
+                            else android.widget.Toast.makeText(context, "Portal refreshed.", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.testTag("public_portal_refresh_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh result portal"
+                        )
+                    }
                     ThemeToggleIconButton(testTag = "public_portal_theme_toggle_button")
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -311,11 +323,13 @@ fun PublicResultPortalScreen(
                     }
                 }
             }
-            GlobalLogoLoadingOverlay(
-                visible = uiState.isSearching,
-                message = "نتیجہ تلاش کیا جا رہا ہے...",
-                testTag = "public_portal_loading_overlay"
-            )
+            if (uiState.isSearching) {
+                com.example.ui.components.SubtleSyncProgressBar(
+                    visible = true,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    testTag = "public_portal_loading_overlay"
+                )
+            }
         }
     }
 }

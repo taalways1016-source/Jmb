@@ -84,6 +84,7 @@ import com.example.ui.theme.StatusLeave
 import com.example.ui.theme.StatusLeaveBg
 import com.example.ui.theme.StatusPresent
 import com.example.ui.theme.StatusPresentBg
+import com.example.ui.theme.UrduNastaliqFamily
 import com.example.ui.viewmodel.UiState
 import com.example.util.MarksheetPdfData
 import com.example.util.PdfExportHelper
@@ -319,6 +320,7 @@ internal fun AdminResultsAndCardsTab(
                                         if (res.isPublished) "  •  Published" else "  •  Draft"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
+                                fontFamily = if (!isIncomplete) UrduNastaliqFamily else MaterialTheme.typography.labelMedium.fontFamily,
                                 color = if (isIncomplete) StatusLeave else MaterialTheme.colorScheme.primary
                             )
                             Spacer(Modifier.height(10.dp))

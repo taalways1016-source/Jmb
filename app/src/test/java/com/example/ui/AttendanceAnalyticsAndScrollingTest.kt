@@ -162,12 +162,17 @@ class AttendanceAnalyticsAndScrollingTest {
         // Tab 0: Mark & Edit Daily — neither student has a record for today's default date,
         // so both should remain Unmarked (0 marked) and clicking Save does not fabricate "Present".
         composeRule.onNodeWithTag("admin_attendance_lazy_column").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_attendance_lazy_column")
+            .performScrollToNode(hasText("Muhammad Ali"))
         composeRule.onNodeWithText("Muhammad Ali").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_attendance_lazy_column")
+            .performScrollToNode(hasTestTag("save_attendance_button"))
         composeRule.onNodeWithTag("save_attendance_button").performClick()
         composeRule.waitForIdle()
         assertEquals(0, savedBatches)
 
-        // Switch to Tab 1: Class Analytics and scroll down to Low Attendance & Student Breakdown
+        // Scroll back to top so the continuously-scrolling TabRow is in view, then switch to Tab 1: Class Analytics
+        composeRule.onNodeWithTag("admin_attendance_lazy_column").performScrollToIndex(0)
         composeRule.onNodeWithTag("att_tab_analytics").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("attendance_filter_panel").assertIsDisplayed()

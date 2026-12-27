@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +41,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -111,7 +113,10 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun AdminAttendanceScreen(viewModel: AdminViewModel) {
+fun AdminAttendanceScreen(
+    viewModel: AdminViewModel,
+    onOpenStudentDocuments: ((Student) -> Unit)? = null,
+) {
     val studentsState by viewModel.studentsState.collectAsStateWithLifecycle()
     val classesState by viewModel.classesState.collectAsStateWithLifecycle()
     val attendanceState by viewModel.attendanceState.collectAsStateWithLifecycle()
@@ -122,7 +127,8 @@ fun AdminAttendanceScreen(viewModel: AdminViewModel) {
         classesState = classesState,
         attendanceState = attendanceState,
         settingsState = settingsState,
-        onSaveAttendanceBatch = { batch -> viewModel.saveAttendanceBatch(batch) }
+        onSaveAttendanceBatch = { batch -> viewModel.saveAttendanceBatch(batch) },
+        onOpenStudentDocuments = onOpenStudentDocuments,
     )
 }
 
@@ -134,6 +140,7 @@ internal fun AdminAttendanceContent(
     attendanceState: UiState<List<AttendanceRecord>>,
     settingsState: UiState<InstituteSettings>,
     onSaveAttendanceBatch: (List<AttendanceRecord>) -> Unit,
+    onOpenStudentDocuments: ((Student) -> Unit)? = null,
 ) {
     val context = LocalContext.current
 
@@ -270,7 +277,21 @@ internal fun AdminAttendanceContent(
                 // TAB 0: Mark & Edit Daily Attendance (Unmarked NEVER defaults to Present!)
                 // =========================================================================
                 item(key = "att_mark_controls") {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        com.example.ui.components.JmbDateSectionCard(
+                            selectedDateIso = dateInput,
+                            onDateSelected = {
+                                dateInput = it
+                                draftStatuses.clear()
+                            },
+                            titleEn = "Attendance Date",
+                            titleUrdu = "حاضری کی تاریخ",
+                            subtitle = "Pick date or step day-by-day",
+                            testTagPrefix = "attendance_date_section"
+                        )
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                             val stacked = maxWidth < 400.dp
                             if (stacked) {
@@ -364,7 +385,42 @@ internal fun AdminAttendanceContent(
                     val unmarkedCount = (filteredStudents.size - (presentCount + absentCount + leaveCount)).coerceAtLeast(0)
 
                     item(key = "att_mark_summary_actions") {
+                        val digest = remember(dateInput, classes, allStudents, dedupedAttendance) {
+                            com.example.data.model.SmartAutomationEngine.computeDailyDigest(
+                                dateIso = dateInput.trim(),
+                                classes = classes,
+                                students = allStudents,
+                                attendance = dedupedAttendance,
+                                inquiries = emptyList(),
+                            )
+                        }
                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, BlueSemantic.border),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                                    .testTag("att_daily_summary_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Daily Attendance Summary • ${digest.dateIso}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${digest.markedClasses} marked • ${digest.unmarkedClasses} unmarked class(es)  |  P: ${digest.totalPresent}  A: ${digest.totalAbsent}  L: ${digest.totalLeave}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -458,13 +514,21 @@ internal fun AdminAttendanceContent(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .then(
+                                                if (onOpenStudentDocuments != null) {
+                                                    Modifier.clickable { onOpenStudentDocuments(student) }
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
                                     ) {
                                         StudentAvatar(
                                             name = student.name,
                                             photoBase64 = student.photoBase64,
                                             photoUrl = student.photoUrl,
-                                            size = 42.dp
+                                            size = 64.dp
                                         )
                                         Spacer(Modifier.width(10.dp))
                                         Column {
@@ -483,29 +547,46 @@ internal fun AdminAttendanceContent(
                                             )
                                         }
                                     }
-                                    if (existing != null) {
-                                        val (bg, fg) = when (currentStatus) {
-                                            "Absent" -> StatusAbsentBg to StatusAbsent
-                                            "Leave" -> StatusLeaveBg to StatusLeave
-                                            else -> StatusPresentBg to StatusPresent
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (existing != null) {
+                                            val (bg, fg) = when (currentStatus) {
+                                                "Absent" -> StatusAbsentBg to StatusAbsent
+                                                "Leave" -> StatusLeaveBg to StatusLeave
+                                                else -> StatusPresentBg to StatusPresent
+                                            }
+                                            StatusPill(
+                                                text = "Saved",
+                                                containerColor = bg,
+                                                contentColor = fg
+                                            )
+                                        } else if (currentStatus == null) {
+                                            StatusPill(
+                                                text = "Unmarked",
+                                                containerColor = StatusUnmarkedBg,
+                                                contentColor = StatusUnmarked
+                                            )
+                                        } else {
+                                            StatusPill(
+                                                text = "Draft: $currentStatus",
+                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.primary
+                                            )
                                         }
-                                        StatusPill(
-                                            text = "Saved",
-                                            containerColor = bg,
-                                            contentColor = fg
-                                        )
-                                    } else if (currentStatus == null) {
-                                        StatusPill(
-                                            text = "Unmarked",
-                                            containerColor = StatusUnmarkedBg,
-                                            contentColor = StatusUnmarked
-                                        )
-                                    } else {
-                                        StatusPill(
-                                            text = "Draft: $currentStatus",
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.primary
-                                        )
+                                        if (onOpenStudentDocuments != null) {
+                                            IconButton(
+                                                onClick = { onOpenStudentDocuments(student) },
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .testTag("att_student_docs_${student.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.FolderShared,
+                                                    contentDescription = "Open ${student.name} documents",
+                                                    tint = PrimaryBlue,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
 
@@ -735,7 +816,7 @@ internal fun AdminAttendanceContent(
                                             name = stu.name,
                                             photoBase64 = stu.photoBase64,
                                             photoUrl = stu.photoUrl,
-                                            size = 40.dp
+                                            size = 80.dp
                                         )
                                         Spacer(Modifier.width(10.dp))
                                         Column {
@@ -968,7 +1049,8 @@ internal fun AdminAttendanceContent(
                                         name = student.name,
                                         photoBase64 = student.photoBase64,
                                         photoUrl = student.photoUrl,
-                                        size = 56.dp
+                                        size = 96.dp,
+                                        borderWidth = 2.5.dp
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -1028,7 +1110,7 @@ private fun StudentGraphPickerRow(
             name = stu.name,
             photoBase64 = stu.photoBase64,
             photoUrl = stu.photoUrl,
-            size = 42.dp
+            size = 80.dp
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {

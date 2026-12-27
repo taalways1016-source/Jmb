@@ -1,24 +1,140 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    function dbPath(docPath) {
+      return /databases/ai-studio-android-jamiahmu-c67dbc8b-19b6-4b20-a553-ba17475c4ceb/documents/$(docPath);
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function isAdmin() {
+    function isSuperAdmin() {
       return isSignedIn() && (
         (request.auth.token.email_verified == true && request.auth.token.email == 'taalways1016@gmail.com') ||
-        request.auth.token.admin == true
+        request.auth.token.role == 'super_admin' ||
+        (firestore.exists(dbPath('admins/' + request.auth.uid)) &&
+         firestore.get(dbPath('admins/' + request.auth.uid)).data.role == 'super_admin') ||
+        (firestore.exists(dbPath('users/' + request.auth.uid)) &&
+         firestore.get(dbPath('users/' + request.auth.uid)).data.isActive == true &&
+         firestore.get(dbPath('users/' + request.auth.uid)).data.role == 'super_admin')
+      );
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isSuperAdmin() ||
+        request.auth.token.admin == true ||
+        request.auth.token.role in ['admin', 'super_admin'] ||
+        firestore.exists(dbPath('admins/' + request.auth.uid)) ||
+        (firestore.exists(dbPath('users/' + request.auth.uid)) &&
+         firestore.get(dbPath('users/' + request.auth.uid)).data.isActive == true &&
+         firestore.get(dbPath('users/' + request.auth.uid)).data.role in ['admin', 'super_admin'])
+      );
+    }
+
+    function isTeacher() {
+      return isSignedIn() && (
+        request.auth.token.role == 'teacher' ||
+        (firestore.exists(dbPath('teachers/' + request.auth.uid)) &&
+         firestore.get(dbPath('teachers/' + request.auth.uid)).data.isActive == true) ||
+        (firestore.exists(dbPath('users/' + request.auth.uid)) &&
+         firestore.get(dbPath('users/' + request.auth.uid)).data.isActive == true &&
+         firestore.get(dbPath('users/' + request.auth.uid)).data.role == 'teacher')
+      );
+    }
+
+    function isAllowedDocumentContentType() {
+      return request.resource.contentType.matches('image/(jpeg|jpg|png|webp)') ||
+             request.resource.contentType == 'application/pdf' ||
+             request.resource.contentType == 'application/msword' ||
+             request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+             request.resource.contentType == 'application/vnd.ms-excel' ||
+             request.resource.contentType == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+             request.resource.contentType == 'text/plain';
+    }
+
+    function isAllowedChatMediaContentType() {
+      return request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)') ||
+             request.resource.contentType.matches('video/(mp4|3gpp|webm|quicktime|x-matroska)') ||
+             request.resource.contentType == 'application/pdf' ||
+             request.resource.contentType == 'application/msword' ||
+             request.resource.contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+             request.resource.contentType == 'application/vnd.ms-excel' ||
+             request.resource.contentType == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+             request.resource.contentType == 'text/plain' ||
+             request.resource.contentType == 'application/octet-stream';
+    }
+
+    function isChatThreadParticipant(threadId) {
+      return isSignedIn() && (
+        isAdmin() ||
+        (firestore.exists(dbPath('chat_threads/' + threadId)) &&
+         request.auth.uid in firestore.get(dbPath('chat_threads/' + threadId)).data.participantUids)
       );
     }
 
     match /students/{studentId}/{allPaths=**} {
       allow read: if isSignedIn();
-      allow write: if isAdmin() && request.resource.size < 5 * 1024 * 1024
-                   && request.resource.contentType.matches('image/.*');
+      allow write: if (isAdmin() || isTeacher() || (isSignedIn() && request.auth.token.email_verified == true)) &&
+                   request.resource.size <= 5 * 1024 * 1024 &&
+                   request.resource.contentType.matches('image/.*');
     }
+
+    match /student_documents/{studentId}/{categoryId}/{fileName} {
+      allow read: if isAdmin() || isTeacher() || (
+        isSignedIn() &&
+        resource != null &&
+        resource.metadata != null &&
+        resource.metadata.allowStudentAccess == 'true' && (
+          resource.metadata.studentUid == request.auth.uid ||
+          (
+            firestore.exists(dbPath('users/' + request.auth.uid)) &&
+            firestore.get(dbPath('users/' + request.auth.uid)).data.isActive == true &&
+            firestore.get(dbPath('users/' + request.auth.uid)).data.studentId == resource.metadata.studentId
+          )
+        )
+      );
+      allow write: if (isAdmin() || isTeacher() || (isSignedIn() && request.auth.token.email_verified == true)) && (
+        request.resource == null || (
+          request.resource.size > 0 &&
+          request.resource.size <= 15 * 1024 * 1024 &&
+          isAllowedDocumentContentType()
+        )
+      );
+    }
+
+    match /student_id_cards/{studentId}/{fileName} {
+      allow read: if isAdmin() || isTeacher() || (
+        isSignedIn() &&
+        resource != null &&
+        resource.metadata != null &&
+        resource.metadata.studentUid == request.auth.uid
+      );
+      allow write: if (isAdmin() || isTeacher() || (isSignedIn() && request.auth.token.email_verified == true)) && (
+        request.resource == null || (
+          request.resource.size > 0 &&
+          request.resource.size <= 15 * 1024 * 1024 &&
+          (request.resource.contentType.matches('image/(jpeg|jpg|png|webp)') ||
+           request.resource.contentType == 'application/pdf')
+        )
+      );
+    }
+
+    match /chat_media/{threadId}/{fileName} {
+      allow read: if isChatThreadParticipant(threadId);
+      allow write: if isChatThreadParticipant(threadId) && (
+        (request.resource == null && isAdmin()) || (
+          request.resource != null &&
+          request.resource.size > 0 &&
+          request.resource.size <= 25 * 1024 * 1024 &&
+          isAllowedChatMediaContentType()
+        )
+      );
+    }
+
     match /documents/{allPaths=**} {
-      allow read, write: if isAdmin();
+      allow read, write: if isAdmin() || isTeacher() || (isSignedIn() && request.auth.token.email_verified == true);
     }
   }
 }

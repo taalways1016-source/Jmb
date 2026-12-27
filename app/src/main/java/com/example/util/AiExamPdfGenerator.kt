@@ -41,16 +41,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 object AiExamPdfGenerator {
 
-    private val deepNavyBlue = Color.rgb(18, 59, 114)
-    private val royalBlue = Color.rgb(29, 79, 145)
+    private val deepNavyBlue = Color.rgb(13, 44, 92)
+    private val royalBlue = Color.rgb(27, 79, 160)
     private val primaryBlue = Color.rgb(36, 107, 206)
-    private val brightBlue = Color.rgb(59, 130, 246)
     private val skyBlueAccent = Color.rgb(96, 165, 250)
-    private val paleBlueFill = Color.rgb(234, 243, 255)
-    private val sectionTintStart = Color.rgb(219, 234, 254)
-    private val sectionTintEnd = Color.rgb(191, 219, 254)
-    private val darkInk = Color.rgb(23, 43, 77)
-    private val mutedInk = Color.rgb(100, 116, 139)
+    private val goldAccent = Color.rgb(197, 155, 39)
+    private val goldSoftFill = Color.rgb(253, 248, 232)
+    private val paleBlueFill = Color.rgb(236, 244, 255)
+    private val sectionTintStart = Color.rgb(224, 237, 255)
+    private val sectionTintEnd = Color.rgb(203, 224, 253)
+    private val darkInk = Color.rgb(20, 36, 66)
+    private val mutedInk = Color.rgb(90, 106, 130)
+    private val answerLineColor = Color.rgb(203, 213, 225)
 
     private val isExportLocked = AtomicBoolean(false)
 
@@ -125,65 +127,125 @@ object AiExamPdfGenerator {
     }
 
     fun buildExamPaperPdfDocument(context: Context, paper: AiGeneratedPaper): PdfDocument {
-        val doc = PdfDocument()
-        val pageW = 595
-        val pageH = 842
         val isUrdu = paper.language == ExamLanguage.URDU
-
         val nastaliqBold = loadUrduNastaliqBold(context)
         val naskhRegular = loadNaskhRegular(context)
         val naskhBold = Typeface.create(naskhRegular, Typeface.BOLD)
         val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         val serifReg = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
 
-        val logoBmp = BitmapFactory.decodeResource(context.resources, R.drawable.logo_jamiah_official)
+        val logoBmp = ImageUtils.loadOfficialLogoBitmap(context)
         val qrPayload = if (paper.includeQrCode) {
             "examId=${paper.paperId}|class=${paper.className}|subject=${paper.subjectName}|exam=${paper.examTitle}|marks=${paper.totalMarks}"
         } else ""
         val qrBmp = if (qrPayload.isNotBlank()) QrAndDocumentVisionHelper.generateQrCodeBitmap(qrPayload, 160) else null
 
-        var pageNum = 1
-        var currentPage = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
-        var canvas = currentPage.canvas
-
-        fun startFreshPage() {
-            drawExamPaperFooter(canvas, isUrdu, pageNum, nastaliqBold, serifBold, qrBmp)
-            doc.finishPage(currentPage)
-            pageNum++
-            currentPage = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
-            canvas = currentPage.canvas
-            drawOrnamentalBlueFrame(canvas, pageW.toFloat(), pageH.toFloat())
-        }
-
-        val left = 28f
-        val right = pageW - 28f
-        val maxY = pageH - 64f
-
-        try {
-            drawOrnamentalBlueFrame(canvas, pageW.toFloat(), pageH.toFloat())
-            var cursorY = drawExamPaperHeader(
-                canvas = canvas,
+        return try {
+            // Pass 1: measure exact total page count cleanly without creating unneeded pages
+            val totalPages = renderExamPaperPass(
+                doc = null,
                 paper = paper,
                 logoBmp = logoBmp,
+                qrBmp = qrBmp,
+                totalPageCountKnown = 1,
                 isUrdu = isUrdu,
                 nastaliqBold = nastaliqBold,
+                naskhRegular = naskhRegular,
+                naskhBold = naskhBold,
+                serifBold = serifBold,
+                serifReg = serifReg
+            ).coerceAtLeast(1)
+
+            // Pass 2: render real multi-page A4 PdfDocument with exact "Page X of Y" footers
+            val doc = PdfDocument()
+            renderExamPaperPass(
+                doc = doc,
+                paper = paper,
+                logoBmp = logoBmp,
+                qrBmp = qrBmp,
+                totalPageCountKnown = totalPages,
+                isUrdu = isUrdu,
+                nastaliqBold = nastaliqBold,
+                naskhRegular = naskhRegular,
                 naskhBold = naskhBold,
                 serifBold = serifBold,
                 serifReg = serifReg
             )
+            doc
+        } finally {
+            logoBmp?.recycle()
+            qrBmp?.recycle()
+        }
+    }
 
-            // Instructions section (on Page 1)
+    private fun renderExamPaperPass(
+        doc: PdfDocument?,
+        paper: AiGeneratedPaper,
+        logoBmp: Bitmap?,
+        qrBmp: Bitmap?,
+        totalPageCountKnown: Int,
+        isUrdu: Boolean,
+        nastaliqBold: Typeface,
+        naskhRegular: Typeface,
+        naskhBold: Typeface,
+        serifBold: Typeface,
+        serifReg: Typeface,
+    ): Int {
+        val pageW = 595
+        val pageH = 842
+        val dummyBmp = if (doc == null) Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) else null
+        val dummyCanvas = dummyBmp?.let { Canvas(it) }
+
+        var pageNum = 1
+        var currentPage: PdfDocument.Page? = doc?.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+        var canvas: Canvas = currentPage?.canvas ?: dummyCanvas!!
+
+        fun drawFrameAndContinueHeader(isContinuation: Boolean): Float {
+            drawOrnamentalInstitutionalFrame(canvas, pageW.toFloat(), pageH.toFloat())
+            return if (!isContinuation) {
+                drawExamPaperHeader(
+                    canvas = canvas,
+                    paper = paper,
+                    logoBmp = logoBmp,
+                    isUrdu = isUrdu,
+                    nastaliqBold = nastaliqBold,
+                    naskhBold = naskhBold,
+                    serifBold = serifBold,
+                    serifReg = serifReg
+                )
+            } else {
+                drawContinuationMiniHeader(canvas, paper, isUrdu, pageNum, totalPageCountKnown, naskhBold, serifBold)
+            }
+        }
+
+        fun startFreshPage(): Float {
+            drawExamPaperFooter(canvas, isUrdu, pageNum, totalPageCountKnown, nastaliqBold, serifBold, qrBmp)
+            currentPage?.let { doc?.finishPage(it) }
+            pageNum++
+            currentPage = doc?.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+            canvas = currentPage?.canvas ?: dummyCanvas!!
+            return drawFrameAndContinueHeader(isContinuation = true)
+        }
+
+        val left = 30f
+        val right = pageW - 30f
+        val maxY = pageH - 64f
+
+        try {
+            var cursorY = drawFrameAndContinueHeader(isContinuation = false)
+
+            // Instructions section
             if (paper.instructions.isNotEmpty()) {
                 val instrPillW = 114f
                 val instrPillRect = if (isUrdu) {
-                    RectF(right - instrPillW, cursorY, right, cursorY + 21f)
+                    RectF(right - instrPillW, cursorY, right, cursorY + 20f)
                 } else {
-                    RectF(left, cursorY, left + instrPillW, cursorY + 21f)
+                    RectF(left, cursorY, left + instrPillW, cursorY + 20f)
                 }
-                canvas.drawRoundRect(instrPillRect, 10.5f, 10.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = deepNavyBlue })
+                canvas.drawRoundRect(instrPillRect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = deepNavyBlue })
                 val pillTxtPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.WHITE
-                    textSize = if (isUrdu) 11f else 10.5f
+                    textSize = if (isUrdu) 10.5f else 10f
                     typeface = if (isUrdu) naskhBold else serifBold
                 }
                 drawAlignedText(
@@ -193,15 +255,15 @@ object AiExamPdfGenerator {
                     pillTxtPaint,
                     Layout.Alignment.ALIGN_CENTER
                 )
-                cursorY += 25f
+                cursorY += 23f
 
                 val instrPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = darkInk
-                    textSize = if (isUrdu) 10.5f else 10f
+                    textSize = if (isUrdu) 10.2f else 9.5f
                     typeface = if (isUrdu) naskhRegular else serifReg
                 }
                 paper.instructions.forEachIndexed { idx, ins ->
-                    val lineText = if (isUrdu) "${idx + 1}.  $ins" else "${idx + 1}.  $ins"
+                    val lineText = "${idx + 1}.  $ins"
                     val layout = buildStaticLayout(
                         lineText,
                         instrPaint,
@@ -209,30 +271,25 @@ object AiExamPdfGenerator {
                         if (isUrdu) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
                     )
                     if (cursorY + layout.height + 4f > maxY) {
-                        startFreshPage()
-                        cursorY = 36f
+                        cursorY = startFreshPage()
                     }
                     canvas.save()
-                    canvas.translate(if (isUrdu) left + 4f else left + 14f, cursorY)
+                    canvas.translate(if (isUrdu) left + 4f else left + 12f, cursorY)
                     layout.draw(canvas)
                     canvas.restore()
-                    cursorY += layout.height + 3f
+                    cursorY += layout.height + 2.5f
                 }
                 cursorY += 6f
             }
 
-            val mcqs = paper.questions.filter { it.type == QuestionType.MCQ }
-            val shorts = paper.questions.filter { it.type == QuestionType.SHORT }
-            val longs = paper.questions.filter { it.type == QuestionType.LONG }
-
             val secTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = deepNavyBlue
-                textSize = if (isUrdu) 11.5f else 11f
+                textSize = if (isUrdu) 11.2f else 10.8f
                 typeface = if (isUrdu) naskhBold else serifBold
             }
             val qPromptPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = darkInk
-                textSize = if (isUrdu) 10.5f else 10.2f
+                textSize = if (isUrdu) 10.5f else 10f
                 typeface = if (isUrdu) naskhBold else serifBold
             }
             val optPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -242,15 +299,14 @@ object AiExamPdfGenerator {
             }
 
             fun drawSectionHeader(title: String) {
-                if (cursorY + 34f > maxY) {
-                    startFreshPage()
-                    cursorY = 36f
+                if (cursorY + 38f > maxY) {
+                    cursorY = startFreshPage()
                 }
                 val secRect = RectF(left, cursorY, right, cursorY + 23f)
                 canvas.drawRoundRect(
                     secRect,
-                    9f,
-                    9f,
+                    8f,
+                    8f,
                     Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         shader = LinearGradient(
                             secRect.left, secRect.top, secRect.right, secRect.bottom,
@@ -260,177 +316,244 @@ object AiExamPdfGenerator {
                 )
                 canvas.drawRoundRect(
                     secRect,
-                    9f,
-                    9f,
+                    8f,
+                    8f,
                     Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = skyBlueAccent
+                        color = goldAccent
                         style = Paint.Style.STROKE
                         strokeWidth = 0.9f
                     }
                 )
                 drawAlignedText(canvas, title, secRect, secTitlePaint, Layout.Alignment.ALIGN_CENTER)
-                cursorY += 29f
+                cursorY += 28f
             }
 
             var questionCounter = 1
 
-            // Section A: MCQs
-            if (mcqs.isNotEmpty()) {
-                val mcqMarks = mcqs.sumOf { it.marks }
-                val secATitle = if (isUrdu) {
-                    "${QuestionType.MCQ.urduSectionTitle}  ($mcqMarks نمبر)"
+            // Group cleanly by QuestionType in canonical section order
+            QuestionType.entries.forEach { sectionType ->
+                val sectionQuestions = paper.questions.filter { it.type == sectionType }
+                if (sectionQuestions.isEmpty()) return@forEach
+
+                val secMarks = sectionQuestions.sumOf { it.marks }
+                val secTitle = if (isUrdu) {
+                    "${sectionType.urduSectionTitle}  ($secMarks نمبر)"
                 } else {
-                    "${QuestionType.MCQ.englishSectionTitle}  ($mcqMarks Marks)"
+                    "${sectionType.englishSectionTitle}  ($secMarks Marks)"
                 }
-                drawSectionHeader(secATitle)
+                drawSectionHeader(secTitle)
 
-                val mcqLead = if (isUrdu) {
-                    "سوال $questionCounter:  صحیح جواب کا انتخاب کیجیے:  (${mcqs.first().marks} × ${mcqs.size} = $mcqMarks)"
-                } else {
-                    "Q.$questionCounter.  Choose the correct option:  (${mcqs.first().marks} × ${mcqs.size} = $mcqMarks)"
-                }
-                questionCounter++
-                val leadLayout = buildStaticLayout(
-                    mcqLead,
-                    qPromptPaint,
-                    (right - left).toInt(),
-                    if (isUrdu) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
-                )
-                canvas.save()
-                canvas.translate(left, cursorY)
-                leadLayout.draw(canvas)
-                canvas.restore()
-                cursorY += leadLayout.height + 5f
-
-                mcqs.forEachIndexed { mIdx, mcq ->
-                    val qLine = "${mIdx + 1}.  ${mcq.prompt}"
-                    val promptLayout = buildStaticLayout(
-                        qLine,
-                        optPaint,
-                        (right - left - 18f).toInt(),
-                        if (isUrdu) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
-                    )
-                    val neededH = promptLayout.height + 24f
-                    if (cursorY + neededH > maxY) {
-                        startFreshPage()
-                        cursorY = 36f
-                    }
-
-                    canvas.save()
-                    canvas.translate(if (isUrdu) left + 4f else left + 14f, cursorY)
-                    promptLayout.draw(canvas)
-                    canvas.restore()
-                    cursorY += promptLayout.height + 3f
-
-                    val optionLabels = if (isUrdu) listOf("(الف)", "(ب)", "(ج)", "(د)") else listOf("(A)", "(B)", "(C)", "(D)")
-                    val opts = mcq.options.take(4)
-                    if (opts.isNotEmpty()) {
-                        val colW = (right - left - 26f) / 4f
-                        opts.forEachIndexed { oIdx, optText ->
-                            val lbl = optionLabels.getOrElse(oIdx) { "" }
-                            val cellText = "$lbl $optText"
-                            val cellX = if (isUrdu) {
-                                right - 18f - (oIdx + 1) * colW
-                            } else {
-                                left + 22f + oIdx * colW
-                            }
-                            drawAlignedText(
-                                canvas,
-                                cellText,
-                                RectF(cellX, cursorY, cellX + colW, cursorY + 18f),
-                                optPaint,
+                when (sectionType) {
+                    QuestionType.MCQ -> {
+                        sectionQuestions.forEach { mcq ->
+                            val qNum = questionCounter++
+                            val qText = if (isUrdu) "سوال $qNum:  ${mcq.prompt}" else "Q.$qNum.  ${mcq.prompt}"
+                            val marksTag = "(${mcq.marks})"
+                            val textW = (right - left - 50f).toInt().coerceAtLeast(100)
+                            val promptLayout = buildStaticLayout(
+                                qText,
+                                qPromptPaint,
+                                textW,
                                 if (isUrdu) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
                             )
+
+                            val optionLabels = if (isUrdu) listOf("(الف)", "(ب)", "(ج)", "(د)") else listOf("(A)", "(B)", "(C)", "(D)")
+                            val opts = mcq.options.take(4)
+                            val useTwoCols = opts.any { it.length > 16 }
+                            val optRowsHeight = if (opts.isEmpty()) 4f else if (useTwoCols) 40f else 21f
+
+                            if (cursorY + promptLayout.height + optRowsHeight + 6f > maxY) {
+                                cursorY = startFreshPage()
+                            }
+
+                            drawQuestionRowWithMarks(
+                                canvas = canvas,
+                                promptLayout = promptLayout,
+                                marksTag = marksTag,
+                                marksPaint = qPromptPaint,
+                                left = left,
+                                right = right,
+                                topY = cursorY,
+                                isUrdu = isUrdu
+                            )
+                            cursorY += promptLayout.height + 3f
+
+                            if (opts.isNotEmpty()) {
+                                if (useTwoCols) {
+                                    val colW = (right - left - 26f) / 2f
+                                    opts.forEachIndexed { oIdx, optText ->
+                                        val col = oIdx % 2
+                                        val row = oIdx / 2
+                                        val lbl = optionLabels.getOrElse(oIdx) { "" }
+                                        val cellX = if (isUrdu) {
+                                            right - 14f - (col + 1) * colW
+                                        } else {
+                                            left + 16f + col * colW
+                                        }
+                                        val cellY = cursorY + row * 19f
+                                        drawAlignedText(
+                                            canvas,
+                                            "$lbl $optText",
+                                            RectF(cellX, cellY, cellX + colW, cellY + 17f),
+                                            optPaint,
+                                            if (isUrdu) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
+                                        )
+                                    }
+                                    cursorY += ((opts.size + 1) / 2) * 19f + 3f
+                                } else {
+                                    val colW = (right - left - 24f) / 4f
+                                    opts.forEachIndexed { oIdx, optText ->
+                                        val lbl = optionLabels.getOrElse(oIdx) { "" }
+                                        val cellX = if (isUrdu) {
+                                            right - 14f - (oIdx + 1) * colW
+                                        } else {
+                                            left + 16f + oIdx * colW
+                                        }
+                                        drawAlignedText(
+                                            canvas,
+                                            "$lbl $optText",
+                                            RectF(cellX, cursorY, cellX + colW, cursorY + 17f),
+                                            optPaint,
+                                            if (isUrdu) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
+                                        )
+                                    }
+                                    cursorY += 20f
+                                }
+                            }
                         }
-                        cursorY += 20f
-                    } else {
-                        cursorY += 4f
+                    }
+
+                    QuestionType.TRUE_FALSE -> {
+                        sectionQuestions.forEach { tf ->
+                            val qNum = questionCounter++
+                            val qText = if (isUrdu) "سوال $qNum:  ${tf.prompt}" else "Q.$qNum.  ${tf.prompt}"
+                            val marksTag = "(${tf.marks})"
+                            val textW = (right - left - 165f).toInt().coerceAtLeast(100)
+                            val layout = buildStaticLayout(
+                                qText,
+                                optPaint,
+                                textW,
+                                if (isUrdu) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
+                            )
+                            val rowH = layout.height.coerceAtLeast(18) + 6f
+                            if (cursorY + rowH > maxY) {
+                                cursorY = startFreshPage()
+                            }
+                            val tfChoice = if (isUrdu) "[  ] صحیح   [  ] غلط" else "[  ] True   [  ] False"
+                            if (isUrdu) {
+                                drawAlignedText(canvas, marksTag, RectF(left, cursorY, left + 36f, cursorY + rowH), qPromptPaint, Layout.Alignment.ALIGN_NORMAL)
+                                drawAlignedText(canvas, tfChoice, RectF(left + 40f, cursorY, left + 150f, cursorY + rowH), optPaint, Layout.Alignment.ALIGN_CENTER)
+                                canvas.save()
+                                canvas.translate(left + 156f, cursorY)
+                                layout.draw(canvas)
+                                canvas.restore()
+                            } else {
+                                canvas.save()
+                                canvas.translate(left + 6f, cursorY)
+                                layout.draw(canvas)
+                                canvas.restore()
+                                drawAlignedText(canvas, tfChoice, RectF(right - 155f, cursorY, right - 44f, cursorY + rowH), optPaint, Layout.Alignment.ALIGN_CENTER)
+                                drawAlignedText(canvas, marksTag, RectF(right - 40f, cursorY, right, cursorY + rowH), qPromptPaint, Layout.Alignment.ALIGN_OPPOSITE)
+                            }
+                            cursorY += rowH
+                        }
+                    }
+
+                    QuestionType.FILL_BLANK, QuestionType.SHORT, QuestionType.LONG -> {
+                        sectionQuestions.forEach { q ->
+                            val qNum = questionCounter++
+                            val prefix = if (isUrdu) "سوال $qNum:" else "Q.$qNum."
+                            val marksTag = "(${q.marks})"
+                            val textW = (right - left - 54f).toInt().coerceAtLeast(100)
+                            val layout = buildStaticLayout(
+                                "$prefix  ${q.prompt}",
+                                optPaint,
+                                textW,
+                                if (isUrdu) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
+                            )
+                            val linesCount = if (paper.includeAnswerSpaces) q.expectedAnswerLines.coerceIn(0, 8) else 0
+                            val linesBlockH = if (linesCount > 0) linesCount * 16f + 6f else 0f
+
+                            if (cursorY + layout.height + linesBlockH + 8f > maxY) {
+                                cursorY = startFreshPage()
+                            }
+                            drawQuestionRowWithMarks(
+                                canvas = canvas,
+                                promptLayout = layout,
+                                marksTag = marksTag,
+                                marksPaint = qPromptPaint,
+                                left = left,
+                                right = right,
+                                topY = cursorY,
+                                isUrdu = isUrdu
+                            )
+                            cursorY += layout.height + 5f
+
+                            if (linesCount > 0) {
+                                val linePaint = Paint().apply {
+                                    color = answerLineColor
+                                    strokeWidth = 0.7f
+                                }
+                                repeat(linesCount) {
+                                    cursorY += 15f
+                                    if (cursorY < maxY) {
+                                        canvas.drawLine(left + 12f, cursorY, right - 12f, cursorY, linePaint)
+                                    }
+                                }
+                                cursorY += 6f
+                            }
+                        }
                     }
                 }
                 cursorY += 4f
             }
 
-            // Helper for Short & Long question sections
-            fun drawSubjectiveSection(questions: List<AiExamQuestion>, title: String) {
-                if (questions.isEmpty()) return
-                drawSectionHeader(title)
-                questions.forEach { q ->
-                    val qNum = questionCounter++
-                    val prefix = if (isUrdu) "سوال $qNum:" else "Q.$qNum."
-                    val marksTag = "(${q.marks})"
-                    val textW = (right - left - 54f).toInt().coerceAtLeast(100)
-                    val qText = "$prefix  ${q.prompt}"
-                    val layout = buildStaticLayout(
-                        qText,
-                        optPaint,
-                        textW,
-                        if (isUrdu) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
-                    )
-                    if (cursorY + layout.height + 8f > maxY) {
-                        startFreshPage()
-                        cursorY = 36f
-                    }
-
-                    if (isUrdu) {
-                        drawAlignedText(
-                            canvas,
-                            marksTag,
-                            RectF(left, cursorY, left + 44f, cursorY + layout.height.coerceAtLeast(16)),
-                            qPromptPaint,
-                            Layout.Alignment.ALIGN_NORMAL
-                        )
-                        canvas.save()
-                        canvas.translate(left + 48f, cursorY)
-                        layout.draw(canvas)
-                        canvas.restore()
-                    } else {
-                        canvas.save()
-                        canvas.translate(left + 6f, cursorY)
-                        layout.draw(canvas)
-                        canvas.restore()
-                        drawAlignedText(
-                            canvas,
-                            marksTag,
-                            RectF(right - 44f, cursorY, right, cursorY + layout.height.coerceAtLeast(16)),
-                            qPromptPaint,
-                            Layout.Alignment.ALIGN_OPPOSITE
-                        )
-                    }
-                    cursorY += layout.height + 7f
-                }
-            }
-
-            if (shorts.isNotEmpty()) {
-                val shortMarks = shorts.sumOf { it.marks }
-                val secBTitle = if (isUrdu) {
-                    "${QuestionType.SHORT.urduSectionTitle}  ($shortMarks نمبر)"
-                } else {
-                    "${QuestionType.SHORT.englishSectionTitle}  ($shortMarks Marks)"
-                }
-                drawSubjectiveSection(shorts, secBTitle)
-                cursorY += 4f
-            }
-
-            if (longs.isNotEmpty()) {
-                val longMarks = longs.sumOf { it.marks }
-                val secCTitle = if (isUrdu) {
-                    "${QuestionType.LONG.urduSectionTitle}  ($longMarks نمبر)"
-                } else {
-                    "${QuestionType.LONG.englishSectionTitle}  ($longMarks Marks)"
-                }
-                drawSubjectiveSection(longs, secCTitle)
-            }
-
-            drawExamPaperFooter(canvas, isUrdu, pageNum, nastaliqBold, serifBold, qrBmp)
-            doc.finishPage(currentPage)
+            drawExamPaperFooter(canvas, isUrdu, pageNum, totalPageCountKnown, nastaliqBold, serifBold, qrBmp)
+            currentPage?.let { doc?.finishPage(it) }
+            return pageNum
         } finally {
-            logoBmp?.recycle()
-            qrBmp?.recycle()
+            dummyBmp?.recycle()
         }
-        return doc
     }
 
-    private fun drawOrnamentalBlueFrame(canvas: Canvas, pageW: Float, pageH: Float) {
+    private fun drawQuestionRowWithMarks(
+        canvas: Canvas,
+        promptLayout: StaticLayout,
+        marksTag: String,
+        marksPaint: TextPaint,
+        left: Float,
+        right: Float,
+        topY: Float,
+        isUrdu: Boolean,
+    ) {
+        if (isUrdu) {
+            drawAlignedText(
+                canvas,
+                marksTag,
+                RectF(left, topY, left + 42f, topY + promptLayout.height.coerceAtLeast(16)),
+                marksPaint,
+                Layout.Alignment.ALIGN_NORMAL
+            )
+            canvas.save()
+            canvas.translate(left + 46f, topY)
+            promptLayout.draw(canvas)
+            canvas.restore()
+        } else {
+            canvas.save()
+            canvas.translate(left + 6f, topY)
+            promptLayout.draw(canvas)
+            canvas.restore()
+            drawAlignedText(
+                canvas,
+                marksTag,
+                RectF(right - 42f, topY, right, topY + promptLayout.height.coerceAtLeast(16)),
+                marksPaint,
+                Layout.Alignment.ALIGN_OPPOSITE
+            )
+        }
+    }
+
+    private fun drawOrnamentalInstitutionalFrame(canvas: Canvas, pageW: Float, pageH: Float) {
         canvas.drawColor(Color.WHITE)
         val margin = 12f
         canvas.drawRect(
@@ -439,9 +562,9 @@ object AiExamPdfGenerator {
             pageW - margin,
             pageH - margin,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = primaryBlue
+                color = deepNavyBlue
                 style = Paint.Style.STROKE
-                strokeWidth = 2.4f
+                strokeWidth = 2.2f
             }
         )
         canvas.drawRect(
@@ -450,9 +573,9 @@ object AiExamPdfGenerator {
             pageW - margin - 4f,
             pageH - margin - 4f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = skyBlueAccent
+                color = goldAccent
                 style = Paint.Style.STROKE
-                strokeWidth = 1.1f
+                strokeWidth = 1.0f
             }
         )
         drawCornerFlourish(canvas, margin + 2f, margin + 2f, 1f, 1f)
@@ -463,19 +586,53 @@ object AiExamPdfGenerator {
 
     private fun drawCornerFlourish(canvas: Canvas, cx: Float, cy: Float, dx: Float, dy: Float) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = primaryBlue
+            color = deepNavyBlue
             style = Paint.Style.STROKE
-            strokeWidth = 1.6f
+            strokeWidth = 1.5f
         }
         val path = Path().apply {
             moveTo(cx, cy)
-            lineTo(cx + dx * 32f, cy)
-            quadTo(cx + dx * 16f, cy + dy * 10f, cx + dx * 18f, cy + dy * 18f)
-            quadTo(cx + dx * 10f, cy + dy * 16f, cx, cy + dy * 32f)
+            lineTo(cx + dx * 28f, cy)
+            quadTo(cx + dx * 14f, cy + dy * 9f, cx + dx * 16f, cy + dy * 16f)
+            quadTo(cx + dx * 9f, cy + dy * 14f, cx, cy + dy * 28f)
             close()
         }
         canvas.drawPath(path, paint)
-        canvas.drawCircle(cx + dx * 10f, cy + dy * 10f, 3.2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = royalBlue })
+        canvas.drawCircle(cx + dx * 9f, cy + dy * 9f, 2.8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = goldAccent })
+    }
+
+    private fun drawContinuationMiniHeader(
+        canvas: Canvas,
+        paper: AiGeneratedPaper,
+        isUrdu: Boolean,
+        pageNum: Int,
+        totalPages: Int,
+        naskhBold: Typeface,
+        serifBold: Typeface,
+    ): Float {
+        val pageW = 595f
+        val left = 30f
+        val right = pageW - 30f
+        val bar = RectF(left, 24f, right, 46f)
+        canvas.drawRoundRect(bar, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paleBlueFill })
+        canvas.drawRoundRect(bar, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = goldAccent; style = Paint.Style.STROKE; strokeWidth = 0.8f })
+        val title = if (isUrdu) {
+            "${paper.urduInstituteName} • ${paper.subjectName} (${paper.className}) — صفحہ $pageNum از $totalPages"
+        } else {
+            "${paper.instituteName} • ${paper.subjectName} (${paper.className}) — Page $pageNum of $totalPages"
+        }
+        drawAlignedText(
+            canvas,
+            title,
+            bar,
+            TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = deepNavyBlue
+                textSize = 9.8f
+                typeface = if (isUrdu) naskhBold else serifBold
+            },
+            Layout.Alignment.ALIGN_CENTER
+        )
+        return 56f
     }
 
     private fun drawExamPaperHeader(
@@ -489,32 +646,31 @@ object AiExamPdfGenerator {
         serifReg: Typeface,
     ): Float {
         val pageW = 595f
-        val left = 28f
-        val right = pageW - 28f
+        val left = 30f
+        val right = pageW - 30f
 
-        // Official untouched crest on left (consistent with both sides of reference image)
         if (logoBmp != null) {
             EidSkinPdfReportGenerator.drawBitmapProportionallyFitted(
                 canvas = canvas,
                 bitmap = logoBmp,
-                box = RectF(left + 6f, 22f, left + 86f, 102f),
-                cornerRadius = 14f,
-                borderColor = skyBlueAccent,
-                borderWidth = 0.8f
+                box = RectF(left + 4f, 22f, left + 82f, 100f),
+                cornerRadius = 12f,
+                borderColor = goldAccent,
+                borderWidth = 1.0f
             )
         }
 
-        val titleAreaLeft = left + 96f
-        val titleAreaRight = right - 10f
+        val titleAreaLeft = left + 90f
+        val titleAreaRight = right - 6f
 
         if (isUrdu) {
             drawAlignedText(
                 canvas,
                 paper.urduInstituteName,
-                RectF(titleAreaLeft, 18f, titleAreaRight, 60f),
+                RectF(titleAreaLeft, 14f, titleAreaRight, 55f),
                 TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = deepNavyBlue
-                    textSize = 23f
+                    textSize = 28f
                     typeface = nastaliqBold
                 },
                 Layout.Alignment.ALIGN_CENTER
@@ -522,10 +678,10 @@ object AiExamPdfGenerator {
             drawAlignedText(
                 canvas,
                 paper.motto,
-                RectF(titleAreaLeft, 58f, titleAreaRight, 78f),
+                RectF(titleAreaLeft, 55f, titleAreaRight, 74f),
                 TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = darkInk
-                    textSize = 11.5f
+                    color = royalBlue
+                    textSize = 12f
                     typeface = naskhBold
                 },
                 Layout.Alignment.ALIGN_CENTER
@@ -533,39 +689,49 @@ object AiExamPdfGenerator {
         } else {
             drawAlignedText(
                 canvas,
-                paper.instituteName,
-                RectF(titleAreaLeft, 24f, titleAreaRight, 52f),
+                paper.instituteName.uppercase(Locale.US),
+                RectF(titleAreaLeft, 18f, titleAreaRight, 48f),
                 TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = deepNavyBlue
-                    textSize = 18.5f
+                    textSize = 21f
                     typeface = serifBold
                 },
                 Layout.Alignment.ALIGN_CENTER
             )
             drawAlignedText(
                 canvas,
-                paper.motto,
-                RectF(titleAreaLeft, 50f, titleAreaRight, 72f),
+                "${paper.englishSubtitle}  •  ${paper.motto}",
+                RectF(titleAreaLeft, 48f, titleAreaRight, 70f),
                 TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = darkInk
-                    textSize = 12f
+                    color = royalBlue
+                    textSize = 11.2f
                     typeface = naskhBold
                 },
                 Layout.Alignment.ALIGN_CENTER
             )
         }
 
-        // Exam Title Navy Pill Banner
-        val pillRect = RectF(titleAreaLeft + 24f, 78f, titleAreaRight - 24f, 103f)
+        // Navy + Gold Exam Title Pill
+        val pillRect = RectF(titleAreaLeft + 18f, 75f, titleAreaRight - 18f, 99f)
         canvas.drawRoundRect(
             pillRect,
-            12.5f,
-            12.5f,
+            12f,
+            12f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
                     pillRect.left, pillRect.top, pillRect.right, pillRect.bottom,
-                    deepNavyBlue, primaryBlue, Shader.TileMode.CLAMP
+                    deepNavyBlue, royalBlue, Shader.TileMode.CLAMP
                 )
+            }
+        )
+        canvas.drawRoundRect(
+            pillRect,
+            12f,
+            12f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = goldAccent
+                style = Paint.Style.STROKE
+                strokeWidth = 0.9f
             }
         )
         drawAlignedText(
@@ -574,45 +740,45 @@ object AiExamPdfGenerator {
             pillRect,
             TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 12.5f
+                textSize = 11.8f
                 typeface = if (isUrdu) naskhBold else serifBold
             },
             Layout.Alignment.ALIGN_CENTER
         )
 
-        // Metadata Strip (Class/Subject | Time | Total Marks)
-        val metaTop = 112f
-        val metaBot = 148f
+        // Metadata Strip (Class & Subject | Date & Time | Total Marks)
+        val metaTop = 108f
+        val metaBot = 142f
         val metaRect = RectF(left, metaTop, right, metaBot)
-        canvas.drawRoundRect(metaRect, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paleBlueFill })
+        canvas.drawRoundRect(metaRect, 9f, 9f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paleBlueFill })
         canvas.drawRoundRect(
             metaRect,
-            10f,
-            10f,
+            9f,
+            9f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = skyBlueAccent
                 style = Paint.Style.STROKE
-                strokeWidth = 1.1f
+                strokeWidth = 1f
             }
         )
-        val c1 = left + (right - left) * 0.36f
-        val c2 = left + (right - left) * 0.68f
-        val divPaint = Paint().apply { color = primaryBlue; strokeWidth = 1f }
-        canvas.drawLine(c1, metaTop + 6f, c1, metaBot - 6f, divPaint)
-        canvas.drawLine(c2, metaTop + 6f, c2, metaBot - 6f, divPaint)
+        val c1 = left + (right - left) * 0.38f
+        val c2 = left + (right - left) * 0.72f
+        val divPaint = Paint().apply { color = primaryBlue; strokeWidth = 0.9f }
+        canvas.drawLine(c1, metaTop + 5f, c1, metaBot - 5f, divPaint)
+        canvas.drawLine(c2, metaTop + 5f, c2, metaBot - 5f, divPaint)
 
         val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = deepNavyBlue
-            textSize = if (isUrdu) 10.5f else 10f
+            textSize = if (isUrdu) 10f else 9.5f
             typeface = if (isUrdu) naskhBold else serifBold
         }
 
         if (isUrdu) {
             drawAlignedText(canvas, "کل نمبر: ${paper.totalMarks}", RectF(left, metaTop, c1, metaBot), metaPaint, Layout.Alignment.ALIGN_CENTER)
-            drawAlignedText(canvas, "وقت: ${paper.timeAllowed}", RectF(c1, metaTop, c2, metaBot), metaPaint, Layout.Alignment.ALIGN_CENTER)
+            drawAlignedText(canvas, "وقت: ${paper.timeAllowed}\nتاریخ: ${paper.examDate}", RectF(c1, metaTop, c2, metaBot), metaPaint, Layout.Alignment.ALIGN_CENTER)
             drawAlignedText(
                 canvas,
-                "کلاس: ${paper.className}\nمضمون: ${paper.subjectName}",
+                "کلاس: ${paper.className}  •  مضمون: ${paper.subjectName}",
                 RectF(c2, metaTop, right, metaBot),
                 metaPaint,
                 Layout.Alignment.ALIGN_CENTER
@@ -625,44 +791,79 @@ object AiExamPdfGenerator {
                 metaPaint,
                 Layout.Alignment.ALIGN_CENTER
             )
-            drawAlignedText(canvas, "Time: ${paper.timeAllowed}", RectF(c1, metaTop, c2, metaBot), metaPaint, Layout.Alignment.ALIGN_CENTER)
+            drawAlignedText(
+                canvas,
+                "Time: ${paper.timeAllowed}\nDate: ${paper.examDate}",
+                RectF(c1, metaTop, c2, metaBot),
+                metaPaint,
+                Layout.Alignment.ALIGN_CENTER
+            )
             drawAlignedText(canvas, "Total Marks: ${paper.totalMarks}", RectF(c2, metaTop, right, metaBot), metaPaint, Layout.Alignment.ALIGN_CENTER)
         }
 
-        canvas.drawLine(left, 155f, right, 155f, Paint().apply { color = deepNavyBlue; strokeWidth = 1.4f })
-        return 162f
+        // Student Name & Roll Number Box
+        val stuTop = 148f
+        val stuBot = 174f
+        val stuRect = RectF(left, stuTop, right, stuBot)
+        canvas.drawRoundRect(stuRect, 7f, 7f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = goldSoftFill })
+        canvas.drawRoundRect(
+            stuRect,
+            7f,
+            7f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = goldAccent
+                style = Paint.Style.STROKE
+                strokeWidth = 0.85f
+            }
+        )
+        val stuPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = darkInk
+            textSize = if (isUrdu) 10f else 9.5f
+            typeface = if (isUrdu) naskhBold else serifReg
+        }
+        val studentFields = if (isUrdu) {
+            "نام طالب علم: ________________________     رول نمبر: ______________     دستخط نگران: __________"
+        } else {
+            "Student Name: _________________________     Roll No: ______________     Invigilator Sign: _________"
+        }
+        drawAlignedText(canvas, studentFields, RectF(left + 8f, stuTop, right - 8f, stuBot), stuPaint, Layout.Alignment.ALIGN_CENTER)
+
+        canvas.drawLine(left, 181f, right, 181f, Paint().apply { color = deepNavyBlue; strokeWidth = 1.3f })
+        return 187f
     }
 
     private fun drawExamPaperFooter(
         canvas: Canvas,
         isUrdu: Boolean,
         pageNumber: Int,
+        totalPages: Int,
         nastaliqBold: Typeface,
         serifBold: Typeface,
         qrBmp: Bitmap?,
     ) {
         val pageW = 595f
         val footerY = 800f
-        val linePaint = Paint().apply { color = deepNavyBlue; strokeWidth = 1.1f }
-        canvas.drawLine(76f, footerY + 12f, 200f, footerY + 12f, linePaint)
-        canvas.drawLine(pageW - 200f, footerY + 12f, pageW - 76f, footerY + 12f, linePaint)
+        val linePaint = Paint().apply { color = goldAccent; strokeWidth = 1.0f }
+        canvas.drawLine(76f, footerY + 12f, 198f, footerY + 12f, linePaint)
+        canvas.drawLine(pageW - 198f, footerY + 12f, pageW - 76f, footerY + 12f, linePaint)
 
         val greeting = if (isUrdu) "اللہ آپ کا حامی و ناصر ہو" else "Best of Luck"
         drawAlignedText(
             canvas,
             greeting,
-            RectF(204f, footerY, pageW - 204f, footerY + 24f),
+            RectF(200f, footerY, pageW - 200f, footerY + 22f),
             TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = deepNavyBlue
-                textSize = if (isUrdu) 13f else 12.5f
+                textSize = if (isUrdu) 12.5f else 12f
                 typeface = if (isUrdu) nastaliqBold else serifBold
             },
             Layout.Alignment.ALIGN_CENTER
         )
+        val pageLabel = if (isUrdu) "صفحہ $pageNumber / $totalPages" else "Page $pageNumber of $totalPages"
         canvas.drawText(
-            "Page $pageNumber",
-            pageW - 44f,
-            footerY + 16f,
+            pageLabel,
+            pageW - 32f,
+            footerY + 15f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = mutedInk
                 textSize = 8.5f
@@ -681,9 +882,6 @@ object AiExamPdfGenerator {
         }
     }
 
-    /**
-     * Generates a clean Jamiah Blue/Cyan + White Result PDF for AI Paper Checking.
-     */
     fun generateAndShareCheckedResultPdf(
         context: Context,
         evaluation: AiPaperEvaluationResult,
@@ -709,7 +907,7 @@ object AiExamPdfGenerator {
         val naskhBold = Typeface.create(naskhRegular, Typeface.BOLD)
         val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         val sansBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        val logoBmp = BitmapFactory.decodeResource(context.resources, R.drawable.logo_jamiah_official)
+        val logoBmp = ImageUtils.loadOfficialLogoBitmap(context)
         val sigBmp = BitmapFactory.decodeResource(context.resources, R.drawable.img_principal_signature)
         val dateStr = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date())
 
@@ -718,7 +916,7 @@ object AiExamPdfGenerator {
         val canvas = page.canvas
 
         try {
-            drawOrnamentalBlueFrame(canvas, pageW.toFloat(), pageH.toFloat())
+            drawOrnamentalInstitutionalFrame(canvas, pageW.toFloat(), pageH.toFloat())
             val left = 26f
             val right = pageW - 26f
 
@@ -728,95 +926,104 @@ object AiExamPdfGenerator {
                     bitmap = logoBmp,
                     box = RectF(left + 4f, 22f, left + 74f, 92f),
                     cornerRadius = 12f,
-                    borderColor = skyBlueAccent,
-                    borderWidth = 0.8f
+                    borderColor = goldAccent,
+                    borderWidth = 1.0f
                 )
             }
             drawAlignedText(
                 canvas,
                 "جامعہ محمدیہ بدریہ • JAMIAH MUHAMMADIA BADARIA",
-                RectF(left + 80f, 22f, right, 46f),
-                TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = deepNavyBlue; textSize = 13.5f; typeface = serifBold },
+                RectF(left + 80f, 16f, right, 46f),
+                TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = deepNavyBlue; textSize = 17.5f; typeface = serifBold },
                 Layout.Alignment.ALIGN_CENTER
             )
             drawAlignedText(
                 canvas,
                 "علم • عمل • اصلاح",
-                RectF(left + 80f, 45f, right, 63f),
-                TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = primaryBlue; textSize = 11f; typeface = naskhBold },
+                RectF(left + 80f, 45f, right, 64f),
+                TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = royalBlue; textSize = 12f; typeface = naskhBold },
                 Layout.Alignment.ALIGN_CENTER
             )
-            val pill = RectF(left + 105f, 68f, right - 24f, 92f)
-            canvas.drawRoundRect(pill, 12f, 12f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = deepNavyBlue })
+            val pill = RectF(left + 100f, 68f, right - 20f, 94f)
+            canvas.drawRoundRect(pill, 13f, 13f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = deepNavyBlue })
             drawAlignedText(
                 canvas,
-                "AI-ASSISTED EXAM EVALUATION RESULT",
+                "COMPUTERIZED EXAMINATION RESULT SHEET",
                 pill,
-                TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 11f; typeface = sansBold },
+                TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 11.2f; typeface = sansBold },
                 Layout.Alignment.ALIGN_CENTER
             )
 
             // Student & Score Summary Card
-            val infoBox = RectF(left, 104f, right, 166f)
+            val infoBox = RectF(left, 102f, right, 174f)
             canvas.drawRoundRect(infoBox, 10f, 10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paleBlueFill })
             canvas.drawRoundRect(
                 infoBox, 10f, 10f,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = skyBlueAccent; style = Paint.Style.STROKE; strokeWidth = 1.1f }
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = goldAccent; style = Paint.Style.STROKE; strokeWidth = 1.0f }
             )
-            val infoPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = darkInk; textSize = 10f; typeface = naskhBold }
+            val infoPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = darkInk; textSize = 9.8f; typeface = naskhBold }
             val line1 = "Student: ${eval.studentName.ifBlank { "—" }}   |   Roll No: ${eval.rollNumber.ifBlank { "—" }}   |   ID: ${eval.studentId.ifBlank { "—" }}"
             val line2 = "Exam: ${eval.examTitle.ifBlank { eval.examId.ifBlank { "—" } }}   |   Class: ${eval.className.ifBlank { "—" }}   |   Subject: ${eval.subjectName.ifBlank { "—" }}"
-            val line3 = "Final Approved Score: ${formatNum(eval.totalApprovedMarks)} / ${formatNum(eval.totalMaxMarks)}  (${String.format(Locale.US, "%.1f%%", eval.percentage)})   •   Status: ${if (eval.approvedByTeacher) "Teacher Approved" else "Pending Approval"}"
+            val passFailStr = if (eval.isPassed) "PASS" else "FAIL"
+            val line3 = "Total Score: ${formatNum(eval.totalApprovedMarks)} / ${formatNum(eval.totalMaxMarks)}  (${String.format(Locale.US, "%.1f%%", eval.percentage)})   •   Result: $passFailStr"
+            val line4 = "HTR Confidence: ${eval.recognitionConfidencePercent}%   •   Verification: ${if (eval.approvedByTeacher) "Teacher Verified & Approved" else "Pending Teacher Sign-Off"}"
 
-            drawAlignedText(canvas, line1, RectF(left + 10f, 109f, right - 10f, 127f), infoPaint, Layout.Alignment.ALIGN_NORMAL)
-            drawAlignedText(canvas, line2, RectF(left + 10f, 127f, right - 10f, 145f), infoPaint, Layout.Alignment.ALIGN_NORMAL)
+            drawAlignedText(canvas, line1, RectF(left + 10f, 106f, right - 10f, 122f), infoPaint, Layout.Alignment.ALIGN_NORMAL)
+            drawAlignedText(canvas, line2, RectF(left + 10f, 122f, right - 10f, 138f), infoPaint, Layout.Alignment.ALIGN_NORMAL)
             drawAlignedText(
                 canvas,
                 line3,
-                RectF(left + 10f, 145f, right - 10f, 163f),
-                TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = deepNavyBlue; textSize = 10.5f; typeface = sansBold },
+                RectF(left + 10f, 138f, right - 10f, 155f),
+                TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = if (eval.isPassed) Color.rgb(21, 128, 61) else Color.rgb(185, 28, 28); textSize = 10.2f; typeface = sansBold },
+                Layout.Alignment.ALIGN_NORMAL
+            )
+            drawAlignedText(
+                canvas,
+                line4,
+                RectF(left + 10f, 155f, right - 10f, 170f),
+                TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = deepNavyBlue; textSize = 9.3f; typeface = sansBold },
                 Layout.Alignment.ALIGN_NORMAL
             )
 
             // Question-wise Evaluation Table
-            var y = 178f
+            var y = 184f
             val hH = 24f
-            val colQ = left + 36f
-            val colTitle = colQ + 140f
-            val colVerdict = colTitle + 76f
-            val colMarks = colVerdict + 68f
+            val colQ = left + 34f
+            val colAns = colQ + 146f
+            val colVerdict = colAns + 76f
+            val colMarks = colVerdict + 64f
 
             canvas.drawRoundRect(RectF(left, y, right, y + hH), 6f, 6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = deepNavyBlue })
-            val thP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 9.5f; typeface = sansBold }
+            val thP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 9.2f; typeface = sansBold }
             drawAlignedText(canvas, "Q#", RectF(left, y, colQ, y + hH), thP, Layout.Alignment.ALIGN_CENTER)
-            drawAlignedText(canvas, "Question & Answer", RectF(colQ, y, colTitle, y + hH), thP, Layout.Alignment.ALIGN_CENTER)
-            drawAlignedText(canvas, "Verdict", RectF(colTitle, y, colVerdict, y + hH), thP, Layout.Alignment.ALIGN_CENTER)
+            drawAlignedText(canvas, "Recognized Answer", RectF(colQ, y, colAns, y + hH), thP, Layout.Alignment.ALIGN_CENTER)
+            drawAlignedText(canvas, "Status", RectF(colAns, y, colVerdict, y + hH), thP, Layout.Alignment.ALIGN_CENTER)
             drawAlignedText(canvas, "Marks", RectF(colVerdict, y, colMarks, y + hH), thP, Layout.Alignment.ALIGN_CENTER)
-            drawAlignedText(canvas, "Feedback", RectF(colMarks, y, right, y + hH), thP, Layout.Alignment.ALIGN_CENTER)
+            drawAlignedText(canvas, "Confidence / Feedback", RectF(colMarks, y, right, y + hH), thP, Layout.Alignment.ALIGN_CENTER)
             y += hH
 
-            val rowH = 44f
-            val cellP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = darkInk; textSize = 8.6f; typeface = naskhRegular }
-            val cellBP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = deepNavyBlue; textSize = 9.2f; typeface = naskhBold }
+            val rowH = 42f
+            val cellP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = darkInk; textSize = 8.4f; typeface = naskhRegular }
+            val cellBP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = deepNavyBlue; textSize = 9.0f; typeface = naskhBold }
             val gridP = Paint().apply { color = Color.rgb(191, 214, 242); strokeWidth = 0.8f }
 
             eval.questionResults.take(11).forEachIndexed { idx, q ->
                 val bg = if (idx % 2 == 0) Color.WHITE else Color.rgb(245, 248, 252)
                 canvas.drawRect(left, y, right, y + rowH, Paint().apply { color = bg })
                 drawAlignedText(canvas, "Q.${q.questionNumber}", RectF(left, y, colQ, y + rowH), cellBP, Layout.Alignment.ALIGN_CENTER)
-                drawAlignedText(canvas, q.questionTitle, RectF(colQ + 4f, y, colTitle - 4f, y + rowH), cellP, Layout.Alignment.ALIGN_NORMAL)
+                drawAlignedText(canvas, q.studentAnswerSummary.ifBlank { q.questionTitle }, RectF(colQ + 4f, y, colAns - 4f, y + rowH), cellP, Layout.Alignment.ALIGN_NORMAL)
 
                 val vColor = when (q.verdict) {
-                    AnswerVerdict.CORRECT -> primaryBlue
+                    AnswerVerdict.CORRECT -> Color.rgb(21, 128, 61)
                     AnswerVerdict.INCOMPLETE -> Color.rgb(217, 119, 6)
                     AnswerVerdict.INCORRECT -> Color.rgb(185, 28, 28)
-                    AnswerVerdict.UNCERTAIN -> Color.rgb(202, 138, 4)
+                    AnswerVerdict.UNCERTAIN -> Color.rgb(180, 83, 9)
                 }
                 drawAlignedText(
                     canvas,
                     q.verdict.label,
-                    RectF(colTitle, y, colVerdict, y + rowH),
-                    TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = vColor; textSize = 8.8f; typeface = sansBold },
+                    RectF(colAns, y, colVerdict, y + rowH),
+                    TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = vColor; textSize = 8.6f; typeface = sansBold },
                     Layout.Alignment.ALIGN_CENTER
                 )
                 drawAlignedText(
@@ -826,9 +1033,10 @@ object AiExamPdfGenerator {
                     cellBP,
                     Layout.Alignment.ALIGN_CENTER
                 )
-                drawAlignedText(canvas, q.feedback, RectF(colMarks + 4f, y, right - 4f, y + rowH), cellP, Layout.Alignment.ALIGN_NORMAL)
+                val fbStr = "[${q.recognitionConfidenceLevel.label.substringBefore(' ')}] ${q.feedback}"
+                drawAlignedText(canvas, fbStr, RectF(colMarks + 4f, y, right - 4f, y + rowH), cellP, Layout.Alignment.ALIGN_NORMAL)
 
-                listOf(colQ, colTitle, colVerdict, colMarks).forEach { vx ->
+                listOf(colQ, colAns, colVerdict, colMarks).forEach { vx ->
                     canvas.drawLine(vx, y, vx, y + rowH, gridP)
                 }
                 y += rowH
@@ -836,14 +1044,14 @@ object AiExamPdfGenerator {
             }
 
             // Overall Feedback
-            val fbTop = (y + 10f).coerceAtMost(690f)
-            val fbBox = RectF(left, fbTop, right, fbTop + 56f)
+            val fbTop = (y + 10f).coerceAtMost(692f)
+            val fbBox = RectF(left, fbTop, right, fbTop + 54f)
             canvas.drawRoundRect(fbBox, 8f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paleBlueFill })
             drawAlignedText(
                 canvas,
-                "Overall Feedback: ${eval.overallFeedback.ifBlank { "Evaluated cleanly." }}",
-                RectF(left + 10f, fbTop + 6f, right - 10f, fbTop + 50f),
-                TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = darkInk; textSize = 9.2f; typeface = naskhRegular },
+                "Summary: ${eval.overallFeedback.ifBlank { "Evaluated using deterministic rule-based criteria." }}",
+                RectF(left + 10f, fbTop + 6f, right - 10f, fbTop + 48f),
+                TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = darkInk; textSize = 9.0f; typeface = naskhRegular },
                 Layout.Alignment.ALIGN_NORMAL
             )
 
@@ -899,16 +1107,11 @@ object AiExamPdfGenerator {
         canvas.restore()
     }
 
-    private fun loadUrduNastaliqBold(context: Context): Typeface {
-        val base = runCatching { ResourcesCompat.getFont(context, R.font.noto_nastaliq_urdu) }
-            .getOrNull() ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        return Typeface.create(base, Typeface.BOLD)
-    }
+    private fun loadUrduNastaliqBold(context: Context): Typeface =
+        UrduDateSheetFontProvider.getUrduBoldTypeface(context)
 
-    private fun loadNaskhRegular(context: Context): Typeface {
-        return runCatching { ResourcesCompat.getFont(context, R.font.noto_naskh_arabic) }
-            .getOrNull() ?: Typeface.create(Typeface.SERIF, Typeface.NORMAL)
-    }
+    private fun loadNaskhRegular(context: Context): Typeface =
+        UrduDateSheetFontProvider.getUrduTypeface(context)
 
     private fun formatNum(v: Double): String =
         if (v % 1.0 == 0.0) v.toLong().toString() else String.format(Locale.US, "%.1f", v)

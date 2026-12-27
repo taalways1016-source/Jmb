@@ -75,8 +75,29 @@ import com.example.data.model.EidSkinPortalSummary
 import com.example.data.model.EidSkinRecord
 import com.example.data.model.EidSkinStudent
 import com.example.data.model.EidSkinStudentSummary
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.OfficialInstituteLogo
 import com.example.ui.components.StatusPill
@@ -96,6 +117,8 @@ import com.example.util.ImageUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -112,9 +135,11 @@ fun EidSkinStudentDetailScreen(
     onEditManualStudent: () -> Unit,
 ) {
     val student = studentSummary.student
+    val lastUndo by viewModel.lastEidSkinQtyUndo.collectAsStateWithLifecycle()
     var showRemoveStudentConfirm by remember { mutableStateOf(false) }
     var pendingDeleteRecord by remember { mutableStateOf<EidSkinRecord?>(null) }
     var previewPhotoBase64 by remember { mutableStateOf<String?>(null) }
+    var customQtyRecord by remember { mutableStateOf<EidSkinRecord?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -248,9 +273,43 @@ fun EidSkinStudentDetailScreen(
             }
         }
 
+        // Undo banner for accidental quantity changes
+        lastUndo?.takeIf { it.first.portalStudentId == student.id }?.let { (changedRec, prevQty) ->
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFFFF8E1),
+                    border = BorderStroke(1.dp, Color(0xFFC5962B)),
+                    modifier = Modifier.fillMaxWidth().testTag("eid_qty_undo_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "${changedRec.skinName}: $prevQty → ${changedRec.effectiveQuantity}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = DeepNavyBlue,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { viewModel.undoLastEidSkinQuantityChange() },
+                            modifier = Modifier.testTag("eid_qty_undo_button"),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Undo", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Text(
-                text = "Individual Skin Collection Records (${studentSummary.records.size})",
+                text = "Individual Skin Collection Records (${studentSummary.records.size} entries • Total Qty: ${studentSummary.skinCount})",
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.titleText,
                 fontWeight = FontWeight.Bold
@@ -261,12 +320,13 @@ fun EidSkinStudentDetailScreen(
             item {
                 EmptyStateCard(
                     title = "No Skins Recorded Yet",
-                    subtitle = "Tap \"+ کھال شامل کریں (Add Skin)\" above to add an individual skin record with name and photo.",
+                    subtitle = "Tap \"+ کھال شامل کریں (Add Skin)\" above to add an individual skin record with name, quantity, date, notes, and photo.",
                     icon = Icons.Default.Image
                 )
             }
         } else {
             itemsIndexed(studentSummary.records, key = { _, r -> r.id }) { idx, rec ->
+                val currentQty = rec.effectiveQuantity
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -275,58 +335,183 @@ fun EidSkinStudentDetailScreen(
                     colors = CardDefaults.cardColors(containerColor = palette.cardSurface),
                     border = BorderStroke(1.dp, palette.emeraldBorder)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (rec.photoBase64.isNotBlank()) {
-                            EidSkinThumbnail(
-                                photoBase64 = rec.photoBase64,
-                                palette = palette,
-                                size = 68.dp,
-                                onClick = { previewPhotoBase64 = rec.photoBase64 }
-                            )
-                            Spacer(Modifier.width(12.dp))
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Skin #${idx + 1}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.emeraldPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = rec.skinName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.titleText,
-                                fontWeight = FontWeight.Bold
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             if (rec.photoBase64.isNotBlank()) {
-                                Text(
-                                    text = "Tap photo to view full size",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.mutedText
+                                EidSkinThumbnail(
+                                    photoBase64 = rec.photoBase64,
+                                    palette = palette,
+                                    size = 68.dp,
+                                    onClick = { previewPhotoBase64 = rec.photoBase64 }
                                 )
+                                Spacer(Modifier.width(12.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "Skin #${idx + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.emeraldPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (rec.entryDate.isNotBlank()) {
+                                        Text(
+                                            text = "• ${rec.entryDate}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.mutedText
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = rec.skinName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.titleText,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (rec.notes.isNotBlank()) {
+                                    Text(
+                                        text = rec.notes,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.mutedText,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Surface(
+                                    color = palette.emeraldLightContainer,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.padding(top = 4.dp),
+                                ) {
+                                    Text(
+                                        text = "Qty: $currentQty",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = palette.emeraldPrimary,
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { onEditSkin(rec) },
+                                modifier = Modifier.testTag("eid_edit_skin_${rec.id}")
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit skin", tint = palette.emeraldPrimary)
+                            }
+                            IconButton(
+                                onClick = { pendingDeleteRecord = rec },
+                                modifier = Modifier.testTag("eid_delete_skin_${rec.id}")
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete skin", tint = MaterialTheme.colorScheme.error)
                             }
                         }
-                        IconButton(
-                            onClick = { onEditSkin(rec) },
-                            modifier = Modifier.testTag("eid_edit_skin_${rec.id}")
+
+                        // Fast +1/+2/+5/+10 and -1/-2/-5/-10 counter strip (never goes negative)
+                        HorizontalDivider(color = palette.emeraldBorder.copy(alpha = 0.6f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit skin", tint = palette.emeraldPrimary)
-                        }
-                        IconButton(
-                            onClick = { pendingDeleteRecord = rec },
-                            modifier = Modifier.testTag("eid_delete_skin_${rec.id}")
-                        ) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete skin", tint = MaterialTheme.colorScheme.error)
+                            listOf(-10, -5, -2, -1).forEach { delta ->
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.setEidSkinRecordQuantity(rec, (currentQty + delta).coerceAtLeast(0))
+                                    },
+                                    enabled = currentQty > 0,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = if (currentQty > 0) 0.55f else 0.2f)),
+                                    modifier = Modifier.testTag("eid_qty_btn_${rec.id}_${delta}"),
+                                ) {
+                                    Text(
+                                        "$delta",
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                            listOf(1, 2, 5, 10).forEach { delta ->
+                                Button(
+                                    onClick = {
+                                        viewModel.setEidSkinRecordQuantity(rec, currentQty + delta)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary),
+                                    modifier = Modifier.testTag("eid_qty_btn_${rec.id}_+${delta}"),
+                                ) {
+                                    Text(
+                                        "+$delta",
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { customQtyRecord = rec },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("eid_qty_custom_btn_${rec.id}"),
+                            ) {
+                                Text("Set Qty", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    customQtyRecord?.let { rec ->
+        var qtyInput by remember(rec.id) { mutableStateOf(rec.effectiveQuantity.toString()) }
+        var qtyErr by remember(rec.id) { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { customQtyRecord = null },
+            title = { Text("Set Custom Quantity") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${rec.skinName} (Current: ${rec.effectiveQuantity})", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = qtyInput,
+                        onValueChange = {
+                            qtyInput = it.filter { ch -> ch.isDigit() }
+                            qtyErr = null
+                        },
+                        label = { Text("Quantity (>= 0)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth().testTag("eid_custom_qty_input"),
+                    )
+                    qtyErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = qtyInput.toIntOrNull()
+                        if (parsed == null || parsed < 0) {
+                            qtyErr = "Enter a valid non-negative whole number."
+                        } else {
+                            viewModel.setEidSkinRecordQuantity(rec, parsed)
+                            customQtyRecord = null
+                        }
+                    },
+                    modifier = Modifier.testTag("eid_custom_qty_save_btn"),
+                ) { Text("Update") }
+            },
+            dismissButton = {
+                TextButton(onClick = { customQtyRecord = null }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showRemoveStudentConfirm) {
@@ -383,10 +568,9 @@ fun EidSkinStudentDetailScreen(
 }
 
 /**
- * Screen 5: Add / Edit Skin Form.
- * Strictly contains ONLY:
- * 1. Name
- * 2. Photo upload
+ * Add / Edit Skin Form upgraded with:
+ * Skin Name (+ suggestions), Quantity (+1/+2/+5/+10 & -1/-2/-5/-10), Date, Additional Notes,
+ * Gallery PickVisualMedia, Camera TakePicture, Photo Refresh/Reload, Replace & Clear.
  */
 @Composable
 fun EidSkinAddOrEditSkinScreen(
@@ -398,39 +582,88 @@ fun EidSkinAddOrEditSkinScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val defaultDate = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
 
     var skinName by rememberSaveable(existingRecord?.id) {
         mutableStateOf(existingRecord?.skinName.orEmpty())
     }
+    var quantityText by rememberSaveable(existingRecord?.id) {
+        mutableStateOf((existingRecord?.effectiveQuantity ?: 1).toString())
+    }
+    var entryDate by rememberSaveable(existingRecord?.id) {
+        mutableStateOf(existingRecord?.entryDate?.ifBlank { defaultDate } ?: defaultDate)
+    }
+    var notes by rememberSaveable(existingRecord?.id) {
+        mutableStateOf(existingRecord?.notes.orEmpty())
+    }
     var photoBase64 by remember(existingRecord?.id) {
         mutableStateOf(existingRecord?.photoBase64.orEmpty())
     }
+    var lastSelectedPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var photoReloadNonce by remember { mutableStateOf(0) }
     var processingImage by remember { mutableStateOf(false) }
     var formError by remember { mutableStateOf<String?>(null) }
 
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            processingImage = true
-            formError = null
-            scope.launch {
-                val encoded = withContext(Dispatchers.IO) {
-                    ImageUtils.uriToCompressedBase64(context, uri, maxDim = 420, quality = 75)
-                }
-                processingImage = false
-                if (!encoded.isNullOrBlank()) {
-                    photoBase64 = encoded
-                } else {
-                    formError = "Could not load selected image."
-                }
+    fun decodeAndSaveUri(uri: Uri) {
+        processingImage = true
+        formError = null
+        lastSelectedPhotoUri = uri
+        scope.launch {
+            val encoded = withContext(Dispatchers.IO) {
+                ImageUtils.uriToCompressedBase64(context, uri, maxDim = 420, quality = 75)
+            }
+            processingImage = false
+            if (!encoded.isNullOrBlank()) {
+                photoBase64 = encoded
+                photoReloadNonce++
+            } else {
+                formError = "Could not load selected image."
             }
         }
     }
 
-    val previewBitmap = remember(photoBase64) {
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) decodeAndSaveUri(uri)
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { captured ->
+        val uri = pendingCameraUri
+        if (captured && uri != null) {
+            decodeAndSaveUri(uri)
+        }
+    }
+
+    fun launchCameraCapture() {
+        runCatching {
+            val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+            val file = File(dir, "eid_skin_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            pendingCameraUri = uri
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            formError = it.message ?: "Unable to open camera on this device."
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            formError = "Camera permission is required to capture a skin photo. You can still pick from gallery."
+        }
+    }
+
+    val previewBitmap = remember(photoBase64, photoReloadNonce) {
         if (photoBase64.isNotBlank()) ImageUtils.decodeBase64Scaled(photoBase64, maxDim = 480) else null
     }
+    val currentQty = (quantityText.toIntOrNull() ?: 0).coerceAtLeast(0)
 
     Column(
         modifier = Modifier
@@ -456,17 +689,17 @@ fun EidSkinAddOrEditSkinScreen(
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 1. Name
+                // 1. Skin Name + quick suggestion chips
                 OutlinedTextField(
                     value = skinName,
                     onValueChange = {
                         skinName = it
                         formError = null
                     },
-                    label = { Text("Name * (کھال کا نام)") },
-                    placeholder = { Text("e.g., Bakra / Cow Skin / بکری کی کھال") },
+                    label = { Text("Skin Name * (کھال کا نام)") },
+                    placeholder = { Text("e.g., Bakra / Cow / Buffalo / بکری کی کھال") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -478,10 +711,83 @@ fun EidSkinAddOrEditSkinScreen(
                         .testTag("eid_skin_name_input")
                 )
 
-                // 2. Photo Upload
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf("Goat (بکرا)", "Cow (گائے)", "Buffalo (بھینس)", "Sheep (دنبہ)", "Camel (اونٹ)")
+                        .forEach { preset ->
+                            FilterChip(
+                                selected = skinName.equals(preset, ignoreCase = true),
+                                onClick = {
+                                    skinName = preset
+                                    formError = null
+                                },
+                                label = { Text(preset, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                }
+
+                // 2. Quantity with fast +/- counter
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = quantityText,
+                        onValueChange = {
+                            quantityText = it.filter { ch -> ch.isDigit() }
+                            formError = null
+                        },
+                        label = { Text("Quantity (تعداد)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("eid_skin_quantity_input"),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(-10, -5, -2, -1).forEach { delta ->
+                            OutlinedButton(
+                                onClick = { quantityText = (currentQty + delta).coerceAtLeast(0).toString() },
+                                enabled = currentQty > 0,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            ) { Text("$delta", color = MaterialTheme.colorScheme.error) }
+                        }
+                        listOf(1, 2, 5, 10).forEach { delta ->
+                            Button(
+                                onClick = { quantityText = (currentQty + delta).coerceAtMost(100000).toString() },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary),
+                            ) { Text("+$delta") }
+                        }
+                    }
+                }
+
+                // 3. Date & Additional Notes
+                OutlinedTextField(
+                    value = entryDate,
+                    onValueChange = { entryDate = it },
+                    label = { Text("Date (YYYY-MM-DD)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("eid_skin_date_input"),
+                )
+
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it.take(500) },
+                    label = { Text("Additional Notes (Optional)") },
+                    placeholder = { Text("Area, donor ref, condition, etc.") },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("eid_skin_notes_input"),
+                )
+
+                // 4. Photo Upload (Gallery + Camera + Refresh/Reload + Replace + Clear)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Photo Upload (Optional • کھال کی تصویر)",
+                        text = "Skin Photograph (Optional • کھال کی تصویر)",
                         style = MaterialTheme.typography.titleSmall,
                         color = palette.titleText,
                         fontWeight = FontWeight.SemiBold
@@ -503,40 +809,34 @@ fun EidSkinAddOrEditSkinScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         when {
-                            processingImage -> {
-                                CircularProgressIndicator(color = palette.emeraldPrimary)
-                            }
-                            previewBitmap != null -> {
-                                Image(
-                                    bitmap = previewBitmap.asImageBitmap(),
-                                    contentDescription = "Uploaded skin photo",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Fit
+                            processingImage -> CircularProgressIndicator(color = palette.emeraldPrimary)
+                            previewBitmap != null -> Image(
+                                bitmap = previewBitmap.asImageBitmap(),
+                                contentDescription = "Uploaded skin photo",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit
+                            )
+                            else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    imageVector = Icons.Default.AddPhotoAlternate,
+                                    contentDescription = null,
+                                    tint = palette.emeraldPrimary,
+                                    modifier = Modifier.size(40.dp)
                                 )
-                            }
-                            else -> {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(
-                                        imageVector = Icons.Default.AddPhotoAlternate,
-                                        contentDescription = null,
-                                        tint = palette.emeraldPrimary,
-                                        modifier = Modifier.size(40.dp)
-                                    )
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = "Tap to Upload Skin Photo (Optional)",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = palette.emeraldPrimary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "Tap to Upload or Capture Skin Photo",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = palette.emeraldPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
@@ -545,18 +845,61 @@ fun EidSkinAddOrEditSkinScreen(
                                 )
                             },
                             enabled = !processingImage,
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("eid_skin_gallery_btn"),
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, palette.emeraldPrimary)
                         ) {
                             Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (photoBase64.isBlank()) "Choose Photo" else "Change Photo")
+                            Text(if (photoBase64.isBlank()) "Gallery" else "Replace")
                         }
-                        if (photoBase64.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                val granted = ContextCompat.checkSelfPermission(
+                                    context, Manifest.permission.CAMERA
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (granted) launchCameraCapture()
+                                else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            },
+                            enabled = !processingImage,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("eid_skin_camera_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, palette.emeraldPrimary)
+                        ) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Camera")
+                        }
+                    }
+
+                    if (photoBase64.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             TextButton(
-                                onClick = { photoBase64 = "" },
-                                modifier = Modifier.height(48.dp)
+                                onClick = {
+                                    val uri = lastSelectedPhotoUri
+                                    if (uri != null) {
+                                        decodeAndSaveUri(uri)
+                                    } else {
+                                        photoReloadNonce++
+                                        Toast.makeText(context, "Photo refreshed.", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier.height(48.dp).testTag("eid_skin_photo_reload_btn"),
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Refresh photo", modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Refresh Photo")
+                            }
+                            Spacer(Modifier.weight(1f))
+                            TextButton(
+                                onClick = {
+                                    photoBase64 = ""
+                                    lastSelectedPhotoUri = null
+                                },
+                                modifier = Modifier.height(48.dp).testTag("eid_skin_photo_clear_btn"),
                             ) {
                                 Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                                 Spacer(Modifier.width(4.dp))
@@ -580,9 +923,7 @@ fun EidSkinAddOrEditSkinScreen(
                 ) {
                     OutlinedButton(
                         onClick = onBack,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp),
+                        modifier = Modifier.weight(1f).height(50.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("Cancel")
@@ -594,11 +935,19 @@ fun EidSkinAddOrEditSkinScreen(
                                 formError = "Please enter the skin Name."
                                 return@Button
                             }
+                            val parsedQty = quantityText.toIntOrNull()
+                            if (parsedQty == null || parsedQty < 0) {
+                                formError = "Quantity must be 0 or greater."
+                                return@Button
+                            }
                             viewModel.saveEidSkinRecord(
                                 portalStudent = portalStudent,
                                 existingRecord = existingRecord,
                                 skinName = cleanName,
                                 photoBase64 = photoBase64,
+                                quantity = parsedQty,
+                                entryDate = entryDate.trim().ifBlank { defaultDate },
+                                notes = notes.trim(),
                                 onSuccess = onBack
                             )
                         },
@@ -637,6 +986,7 @@ fun EidSkinPdfReportPreviewScreen(
             summary = sum
         )
     },
+    onRefreshData: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -645,11 +995,92 @@ fun EidSkinPdfReportPreviewScreen(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isErrorMsg by remember { mutableStateOf(false) }
 
-    val dateStr = remember {
+    var refreshNonce by remember { mutableIntStateOf(0) }
+    var isRefreshingPreview by remember { mutableStateOf(false) }
+    var renderedPages by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
+    var lastRefreshedAt by remember { mutableStateOf("") }
+    var previewFallbackNotice by remember { mutableStateOf<String?>(null) }
+
+    val resolvedInstitute = instituteName.ifBlank { "Jamiah Muhammadia Badaria" }
+    val dateStr = remember(refreshNonce) {
         SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date())
     }
     val hasAnySkinPhoto = remember(summary) {
         summary.studentSummaries.any { stu -> stu.records.any { it.photoBase64.isNotBlank() } }
+    }
+
+    val triggerRefresh: () -> Unit = {
+        if (!isRefreshingPreview) {
+            onRefreshData?.invoke()
+            statusMessage = null
+            refreshNonce++
+        }
+    }
+
+    // Re-render actual PDF pages whenever data or refreshNonce changes
+    LaunchedEffect(resolvedInstitute, summary, refreshNonce) {
+        isRefreshingPreview = true
+        previewFallbackNotice = null
+        val newPages = withContext(Dispatchers.IO) {
+            val cacheDir = context.cacheDir
+            val tempPdf = File(cacheDir, "eid_skin_live_preview_${System.currentTimeMillis()}.pdf")
+            var pdfDoc: android.graphics.pdf.PdfDocument? = null
+            var pfd: ParcelFileDescriptor? = null
+            var renderer: PdfRenderer? = null
+            try {
+                // Clean up stale preview cache files
+                cacheDir.listFiles { f ->
+                    f.name.startsWith("eid_skin_live_preview_") && f.name.endsWith(".pdf") && f != tempPdf
+                }?.forEach { runCatching { it.delete() } }
+
+                pdfDoc = EidSkinPdfReportGenerator.buildCompletePdfDocument(
+                    context = context,
+                    instituteName = resolvedInstitute,
+                    summary = summary
+                )
+                FileOutputStream(tempPdf).use { out ->
+                    pdfDoc.writeTo(out)
+                }
+                pdfDoc.close()
+                pdfDoc = null
+
+                pfd = ParcelFileDescriptor.open(tempPdf, ParcelFileDescriptor.MODE_READ_ONLY)
+                renderer = PdfRenderer(pfd)
+                val pages = mutableListOf<Bitmap>()
+                val targetWidthPx = 1080
+                for (i in 0 until renderer.pageCount) {
+                    val page = renderer.openPage(i)
+                    try {
+                        val ratio = page.height.toFloat() / page.width.coerceAtLeast(1).toFloat()
+                        val bmpW = targetWidthPx
+                        val bmpH = (bmpW * ratio).toInt().coerceAtLeast(1)
+                        val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(android.graphics.Color.WHITE)
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        pages.add(bmp)
+                    } finally {
+                        page.close()
+                    }
+                }
+                Result.success(pages)
+            } catch (t: Throwable) {
+                Result.failure(t)
+            } finally {
+                runCatching { renderer?.close() }
+                runCatching { pfd?.close() }
+                runCatching { pdfDoc?.close() }
+                runCatching { tempPdf.delete() }
+            }
+        }
+        newPages.onSuccess { pages ->
+            renderedPages = pages
+            lastRefreshedAt = SimpleDateFormat("hh:mm:ss a", Locale.getDefault()).format(Date())
+        }.onFailure {
+            renderedPages = emptyList()
+            lastRefreshedAt = SimpleDateFormat("hh:mm:ss a", Locale.getDefault()).format(Date())
+            previewFallbackNotice = "Showing summary layout preview (PDF bitmap renderer unavailable on this device)."
+        }
+        isRefreshingPreview = false
     }
 
     LazyColumn(
@@ -665,57 +1096,137 @@ fun EidSkinPdfReportPreviewScreen(
                 title = "PDF Report Preview",
                 urduSubtitle = "مکمل رپورٹ کا پیش نظارہ",
                 palette = palette,
-                onBack = onBack
+                onBack = onBack,
+                trailingContent = {
+                    IconButton(
+                        onClick = triggerRefresh,
+                        enabled = !isRefreshingPreview && !isGenerating,
+                        modifier = Modifier.testTag("eid_pdf_preview_refresh_icon_btn")
+                    ) {
+                        if (isRefreshingPreview) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = palette.emeraldPrimary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Refresh PDF preview",
+                                tint = palette.emeraldPrimary
+                            )
+                        }
+                    }
+                }
             )
         }
 
         item {
-            Button(
-                onClick = {
-                    if (!clickLock.compareAndSet(false, true)) return@Button
-                    isGenerating = true
-                    statusMessage = null
-                    scope.launch {
-                        try {
-                            val result = withContext(Dispatchers.IO) {
-                                onGenerateReport(
-                                    context,
-                                    instituteName.ifBlank { "Jamiah Muhammadia Badaria" },
-                                    summary
-                                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = {
+                            if (!clickLock.compareAndSet(false, true)) return@Button
+                            isGenerating = true
+                            statusMessage = null
+                            scope.launch {
+                                try {
+                                    val result = withContext(Dispatchers.IO) {
+                                        onGenerateReport(
+                                            context,
+                                            resolvedInstitute,
+                                            summary
+                                        )
+                                    }
+                                    result.onSuccess {
+                                        isErrorMsg = false
+                                        statusMessage = "Complete PDF Report generated and saved to Downloads/JamiahBadaria."
+                                    }.onFailure { err ->
+                                        isErrorMsg = true
+                                        statusMessage = err.message ?: "Failed to generate PDF report."
+                                    }
+                                } finally {
+                                    isGenerating = false
+                                    clickLock.set(false)
+                                }
                             }
-                            result.onSuccess {
-                                isErrorMsg = false
-                                statusMessage = "Complete PDF Report generated and saved to Downloads/JamiahBadaria."
-                            }.onFailure { err ->
-                                isErrorMsg = true
-                                statusMessage = err.message ?: "Failed to generate PDF report."
-                            }
-                        } finally {
-                            isGenerating = false
-                            clickLock.set(false)
+                        },
+                        enabled = !isGenerating,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .testTag("eid_generate_pdf_report_btn"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = RoyalBlue,
+                            contentColor = PureWhite
+                        )
+                    ) {
+                        if (isGenerating) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.2.dp, color = PureWhite)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Generating...", fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Generate PDF", fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
-                },
-                enabled = !isGenerating,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag("eid_generate_pdf_report_btn"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RoyalBlue,
-                    contentColor = PureWhite
-                )
-            ) {
-                if (isGenerating) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.2.dp, color = PureWhite)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Generating PDF Report...", fontWeight = FontWeight.Bold)
-                } else {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Generate Complete PDF Report", fontWeight = FontWeight.Bold)
+
+                    OutlinedButton(
+                        onClick = {
+                            triggerRefresh()
+                            Toast.makeText(context, "Refreshing PDF preview...", Toast.LENGTH_SHORT).show()
+                        },
+                        enabled = !isRefreshingPreview && !isGenerating,
+                        modifier = Modifier
+                            .height(54.dp)
+                            .testTag("eid_pdf_preview_refresh_btn"),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.3.dp, palette.emeraldPrimary),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.emeraldPrimary)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh preview", modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isRefreshingPreview) "Refreshing..." else "Refresh", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (isRefreshingPreview) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                        color = palette.emeraldPrimary,
+                        trackColor = palette.emeraldLightContainer
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val pageLabel = when {
+                        isRefreshingPreview -> "Rendering latest PDF preview..."
+                        renderedPages.isNotEmpty() -> "Live PDF • ${renderedPages.size} page${if (renderedPages.size == 1) "" else "s"}"
+                        else -> "Summary Layout Preview"
+                    }
+                    Text(
+                        text = pageLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.emeraldPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (lastRefreshedAt.isNotBlank()) {
+                        Text(
+                            text = "Updated $lastRefreshedAt",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.mutedText
+                        )
+                    }
                 }
             }
         }
@@ -737,7 +1248,62 @@ fun EidSkinPdfReportPreviewScreen(
             }
         }
 
-        // Clean White & Blue/Cyan Certificate Preview matching the PDF output
+        if (previewFallbackNotice != null) {
+            item {
+                Text(
+                    text = previewFallbackNotice!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.mutedText
+                )
+            }
+        }
+
+        // Actual rendered PDF pages (exact match to exported PDF with updated heading & expanded uniform photos)
+        if (renderedPages.isNotEmpty()) {
+            itemsIndexed(renderedPages) { pageIdx, bitmap ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("eid_pdf_rendered_page_${pageIdx + 1}"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = PureWhite),
+                    border = BorderStroke(1.5.dp, DeepNavyBlue.copy(alpha = 0.65f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(PaleBlue)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Page ${pageIdx + 1} of ${renderedPages.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DeepNavyBlue,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "A4 PDF Preview",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PrimaryBlue
+                            )
+                        }
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = "Eid skin PDF report page ${pageIdx + 1}",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                }
+            }
+        } else {
+        // Fallback clean White & Blue/Cyan Certificate Preview while loading or if PdfRenderer is unavailable
         item {
             val whitePaper = PureWhite
             val navyAccent = DeepNavyBlue
@@ -907,7 +1473,7 @@ fun EidSkinPdfReportPreviewScreen(
                                             photoBase64 = stuSum.resolvedPhotoBase64,
                                             photoUrl = stuSum.resolvedPhotoUrl,
                                             palette = palette,
-                                            size = 28.dp
+                                            size = 40.dp
                                         )
                                     }
                                 }
@@ -930,14 +1496,23 @@ fun EidSkinPdfReportPreviewScreen(
                                                 EidSkinThumbnail(photoBase64 = rec.photoBase64, palette = palette, size = 36.dp)
                                                 Spacer(Modifier.width(8.dp))
                                             }
-                                            Text(
-                                                text = rec.skinName,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = ink,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            Column {
+                                                Text(
+                                                    text = if (rec.effectiveQuantity > 1) "${rec.skinName} (x${rec.effectiveQuantity})" else rec.skinName,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = ink,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (rec.entryDate.isNotBlank()) {
+                                                    Text(
+                                                        text = rec.entryDate,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = PrimaryBlue,
+                                                    )
+                                                }
+                                            }
                                         }
                                         Row(
                                             modifier = Modifier.weight(1.3f),
@@ -965,7 +1540,7 @@ fun EidSkinPdfReportPreviewScreen(
                                                 photoBase64 = stuSum.resolvedPhotoBase64,
                                                 photoUrl = stuSum.resolvedPhotoUrl,
                                                 palette = palette,
-                                                size = 30.dp
+                                                size = 40.dp
                                             )
                                         }
                                     }
@@ -983,6 +1558,7 @@ fun EidSkinPdfReportPreviewScreen(
                     }
                 }
             }
+        }
         }
     }
 }

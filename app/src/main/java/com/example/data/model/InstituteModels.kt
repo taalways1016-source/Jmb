@@ -12,6 +12,7 @@ data class AdminRecord(
     val uid: String = "",
     val email: String = "",
     val name: String = "",
+    val role: String = "admin",
     @ServerTimestamp val createdAt: Timestamp? = null,
 )
 
@@ -25,6 +26,10 @@ data class AppUser(
     val studentId: String = "",
     val rollNumber: String = "",
     val username: String = "",
+    val teacherId: String = "",
+    val departmentId: String = "",
+    val assignedPortalIds: List<String> = emptyList(),
+    val assignedClasses: List<String> = emptyList(),
     @field:PropertyName("isActive") @get:PropertyName("isActive")
     val isActive: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -37,6 +42,7 @@ data class Student(
     val studentUid: String = "",
     val linkedEmail: String = "",
     val name: String = "",
+    val urduName: String = "",
     val fatherName: String = "",
     val rollNumber: String = "",
     val username: String = "",
@@ -87,17 +93,30 @@ data class ClaimToken(
 @IgnoreExtraProperties
 data class Teacher(
     @DocumentId val id: String = "",
+    val teacherUid: String = "",
     val name: String = "",
     val qualification: String = "",
     val subjectSpecialty: String = "",
     val phone: String = "",
     val email: String = "",
     val assignedClasses: List<String> = emptyList(),
+    val teacherCode: String = "",
+    val departmentId: String = "",
+    val departmentName: String = "",
+    val joiningDate: String = "",
+    val employmentStatus: String = "Active",
+    val photoBase64: String = "",
+    val photoUrl: String = "",
+    val responsibilities: String = "",
+    val allowedPermissions: List<String> = emptyList(),
     @field:PropertyName("isActive") @get:PropertyName("isActive")
     val isActive: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
-)
+) {
+    val hasPhoto: Boolean
+        get() = photoBase64.isNotBlank() || photoUrl.isNotBlank()
+}
 
 @IgnoreExtraProperties
 data class InstituteClass(
@@ -604,8 +623,26 @@ data class EidSkinRecord(
     val studentName: String = "",
     val skinName: String = "",
     val photoBase64: String = "",
+    val quantity: Int = 1,
+    val entryDate: String = "",
+    val notes: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+    /** Safely coerces quantity so legacy records without quantity default cleanly to 1. */
+    val effectiveQuantity: Int get() = quantity.coerceAtLeast(0)
+}
+
+data class ClassSkinTotal(
+    val className: String,
+    val studentCount: Int,
+    val totalSkins: Int,
+)
+
+data class SkinTypeTotal(
+    val skinName: String,
+    val entryCount: Int,
+    val totalQuantity: Int,
 )
 
 data class EidSkinStudentSummary(
@@ -614,6 +651,7 @@ data class EidSkinStudentSummary(
     val resolvedPhotoUrl: String,
     val records: List<EidSkinRecord>,
     val skinCount: Int,
+    val resolvedUrduName: String = "",
 )
 
 data class EidSkinPortalSummary(
@@ -622,6 +660,8 @@ data class EidSkinPortalSummary(
     val manualStudentsCount: Int,
     val totalCollectedSkins: Int,
     val studentSummaries: List<EidSkinStudentSummary>,
+    val classWiseTotals: List<ClassSkinTotal> = emptyList(),
+    val skinWiseBreakdown: List<SkinTypeTotal> = emptyList(),
 )
 
 object EidSkinPortalHelper {
@@ -653,25 +693,55 @@ object EidSkinPortalHelper {
             val studentRecords = recordsByStudent[ps.id].orEmpty().sortedBy {
                 it.createdAt?.toDate()?.time ?: Long.MAX_VALUE
             }
+            val studentQtyTotal = studentRecords.sumOf { it.effectiveQuantity }
+            val resolvedUrdu = com.example.util.UrduNameHelper.resolveUrduStudentName(
+                urduName = linkedMain?.urduName.orEmpty(),
+                englishName = ps.name
+            )
             EidSkinStudentSummary(
                 student = ps,
                 resolvedPhotoBase64 = resolvedPhoto,
                 resolvedPhotoUrl = resolvedUrl,
                 records = studentRecords,
-                skinCount = studentRecords.size,
+                skinCount = studentQtyTotal,
+                resolvedUrduName = resolvedUrdu,
             )
         }
         val registeredCount = summaries.count { it.student.isRegisteredSource }
         val manualCount = summaries.count { !it.student.isRegisteredSource }
-        val totalSkins = skinRecords.size
+        val totalSkins = summaries.sumOf { it.skinCount }
+
+        val classWiseTotals = summaries
+            .groupBy { it.student.className.trim().ifBlank { "Unassigned / Manual" } }
+            .map { (clsName, list) ->
+                ClassSkinTotal(
+                    className = clsName,
+                    studentCount = list.size,
+                    totalSkins = list.sumOf { it.skinCount }
+                )
+            }
+            .sortedByDescending { it.totalSkins }
+
+        val skinWiseBreakdown = skinRecords
+            .groupBy { normalizeName(it.skinName).ifBlank { "unspecified" } }
+            .map { (_, recs) ->
+                val displayName = recs.firstOrNull { it.skinName.isNotBlank() }?.skinName?.trim() ?: "Unspecified"
+                SkinTypeTotal(
+                    skinName = displayName,
+                    entryCount = recs.size,
+                    totalQuantity = recs.sumOf { it.effectiveQuantity }
+                )
+            }
+            .sortedByDescending { it.totalQuantity }
+
         return EidSkinPortalSummary(
             totalStudents = summaries.size,
             registeredStudentsCount = registeredCount,
             manualStudentsCount = manualCount,
             totalCollectedSkins = totalSkins,
             studentSummaries = summaries,
+            classWiseTotals = classWiseTotals,
+            skinWiseBreakdown = skinWiseBreakdown,
         )
     }
 }
-
-

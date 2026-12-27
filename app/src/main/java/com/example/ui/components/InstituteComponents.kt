@@ -28,16 +28,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Inbox
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -66,6 +69,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -79,9 +83,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,6 +103,7 @@ import com.example.ui.theme.DeepNavyBlue
 import com.example.ui.theme.LocalThemeController
 import com.example.ui.theme.NeutralGrey
 import com.example.ui.theme.PaleBlue
+import com.example.ui.theme.urduAwareFontFamily
 import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.RoyalBlue
@@ -306,6 +314,7 @@ fun GoogleSignInActionButton(
 
     Button(
         onClick = {
+            if (isLoading) return@Button
             isLoading = true
             AuthManager.onGoogleSignInClicked(
                 context = activity,
@@ -337,12 +346,12 @@ fun GoogleSignInActionButton(
         )
     ) {
         if (isLoading) {
-            RotatingOfficialLogoLoader(size = 22.dp, testTag = "google_signin_rotating_logo")
+            Jmb3DFlipLogoLoader(size = 24.dp, showShadow = false, testTag = "google_signin_rotating_logo")
             Spacer(Modifier.width(10.dp))
             Text("Connecting to Google...", style = MaterialTheme.typography.labelLarge, maxLines = 1)
         } else {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.Login,
+                imageVector = Icons.AutoMirrored.Rounded.Login,
                 contentDescription = null,
                 modifier = Modifier.size(20.dp)
             )
@@ -373,11 +382,23 @@ fun BlueSearchBar(
         },
         leadingIcon = {
             Icon(
-                imageVector = Icons.Default.Search,
+                imageVector = Icons.Rounded.Search,
                 contentDescription = "Search",
                 tint = MaterialTheme.colorScheme.primary
             )
         },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Clear search",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        } else null,
         singleLine = true,
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
@@ -416,14 +437,28 @@ fun OfficialInstituteLogo(
         color = PureWhite,
         shadowElevation = 2.dp
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.logo_jamiah_official),
-            contentDescription = "Jamiah Muhammadia Badaria Official Logo",
-            modifier = Modifier
-                .fillMaxSize()
-                .padding((size.value * 0.06f).dp),
-            contentScale = ContentScale.Fit
-        )
+        val ctx = LocalContext.current
+        val logoBitmap = remember(ctx) { ImageUtils.loadOfficialLogoBitmap(ctx) }
+        if (logoBitmap != null) {
+            Image(
+                bitmap = logoBitmap.asImageBitmap(),
+                contentDescription = "Jamiah Muhammadia Badaria Official Logo",
+                filterQuality = FilterQuality.High,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding((size.value * 0.04f).dp),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            Image(
+                painter = painterResource(id = R.drawable.logo_jamiah_official),
+                contentDescription = "Jamiah Muhammadia Badaria Official Logo",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding((size.value * 0.04f).dp),
+                contentScale = ContentScale.Fit
+            )
+        }
     }
 }
 
@@ -434,82 +469,165 @@ fun InstituteHeroBanner(
     badgeText: String,
     modifier: Modifier = Modifier,
     trailingContent: (@Composable () -> Unit)? = {
-        OfficialInstituteLogo(size = 54.dp, cornerRadius = 14.dp)
+        OfficialInstituteLogo(size = 56.dp, cornerRadius = 16.dp, showBorder = true)
     },
 ) {
+    val goldAccent = Color(0xFFFACC15)
+    val softGreen = Color(0xFF4ADE80)
+    val softCoral = Color(0xFFFCA5A5)
+    val isDark = LocalThemeController.current.isDarkTheme
+
+    val styledBadge = remember(badgeText) {
+        val openIdx = badgeText.indexOf("OPEN", ignoreCase = true)
+        val closedIdx = badgeText.indexOf("CLOSED", ignoreCase = true)
+        buildAnnotatedString {
+            when {
+                openIdx >= 0 -> {
+                    append(badgeText.substring(0, openIdx))
+                    withStyle(SpanStyle(color = softGreen, fontWeight = FontWeight.ExtraBold)) {
+                        append(badgeText.substring(openIdx, openIdx + 4))
+                    }
+                    append(badgeText.substring(openIdx + 4))
+                }
+                closedIdx >= 0 -> {
+                    append(badgeText.substring(0, closedIdx))
+                    withStyle(SpanStyle(color = softCoral, fontWeight = FontWeight.ExtraBold)) {
+                        append(badgeText.substring(closedIdx, closedIdx + 6))
+                    }
+                    append(badgeText.substring(closedIdx + 6))
+                }
+                else -> append(badgeText)
+            }
+        }
+    }
+
+    val styledTitle = remember(title) {
+        val commaIdx = title.indexOf(',')
+        buildAnnotatedString {
+            if (commaIdx in 1 until title.length - 1) {
+                append(title.substring(0, commaIdx + 1))
+                withStyle(SpanStyle(color = Color(0xFFFDE047), fontWeight = FontWeight.ExtraBold)) {
+                    append(title.substring(commaIdx + 1))
+                }
+            } else {
+                append(title)
+            }
+        }
+    }
+
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+        shape = RoundedCornerShape(24.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 4.dp else 6.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(172.dp)
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(DeepNavyBlue, RoyalBlue, PrimaryBlue)
+                        colors = listOf(Color(0xFF04163A), Color(0xFF0A2E72), Color(0xFF1A56C4))
                     )
                 )
         ) {
-            // Subtle institutional campus photography blend on trailing edge
+            // Atmospheric Islamic mosque archway artwork blended on right
             Image(
-                painter = painterResource(id = R.drawable.img_institute_banner),
+                painter = painterResource(id = R.drawable.img_hero_mosque_banner),
                 contentDescription = "Jamiah Muhammadia Badaria banner",
                 modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(0.22f),
+                    .matchParentSize()
+                    .alpha(0.58f),
                 contentScale = ContentScale.Crop
             )
-            // Geometric blue highlight arcs matching KIPS-inspired aesthetic
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            // Soft left-to-right gradient scrim keeping text razor-sharp
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color(0xFF05183D).copy(alpha = 0.90f),
+                                0.52f to Color(0xFF082761).copy(alpha = 0.52f),
+                                1.0f to Color(0xFF1245A8).copy(alpha = 0.14f)
+                            )
+                        )
+                    )
+            )
+            // Signature sweeping bottom wave ribbons (royal blue + golden yellow + white)
+            Canvas(modifier = Modifier.matchParentSize()) {
                 val w = size.width
                 val h = size.height
-                val wavePath = Path().apply {
-                    moveTo(w * 0.45f, 0f)
-                    cubicTo(w * 0.62f, h * 0.35f, w * 0.52f, h * 0.78f, w * 0.72f, h)
+
+                // Back soft royal blue wave
+                val backWave = Path().apply {
+                    moveTo(0f, h * 0.92f)
+                    cubicTo(w * 0.28f, h * 0.78f, w * 0.62f, h * 1.04f, w, h * 0.68f)
                     lineTo(w, h)
-                    lineTo(w, 0f)
+                    lineTo(0f, h)
                     close()
                 }
-                drawPath(path = wavePath, color = BrightBlue.copy(alpha = 0.16f))
-                drawCircle(
-                    color = SkyBlue.copy(alpha = 0.14f),
-                    radius = h * 0.65f,
-                    center = Offset(w * 0.92f, h * 0.15f)
-                )
+                drawPath(path = backWave, color = Color(0xFF1D4ED8).copy(alpha = 0.55f))
+
+                // Radiant golden ribbon sweeping up bottom right
+                val goldRibbon = Path().apply {
+                    moveTo(w * 0.42f, h)
+                    cubicTo(w * 0.64f, h * 0.94f, w * 0.80f, h * 0.86f, w, h * 0.72f)
+                    lineTo(w, h * 0.82f)
+                    cubicTo(w * 0.82f, h * 0.94f, w * 0.66f, h * 0.99f, w * 0.50f, h)
+                    close()
+                }
+                drawPath(path = goldRibbon, color = goldAccent)
+
+                // Crisp foreground deep navy + subtle highlight wave
+                val frontWave = Path().apply {
+                    moveTo(0f, h * 0.96f)
+                    cubicTo(w * 0.34f, h * 0.88f, w * 0.68f, h * 1.02f, w, h * 0.80f)
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(path = frontWave, color = Color(0xFF0A2A6A).copy(alpha = 0.92f))
+
+                // Delicate white crest ribbon on far bottom-right
+                val whiteRibbon = Path().apply {
+                    moveTo(w * 0.56f, h)
+                    cubicTo(w * 0.74f, h * 0.96f, w * 0.88f, h * 0.91f, w, h * 0.84f)
+                    lineTo(w, h * 0.91f)
+                    cubicTo(w * 0.89f, h * 0.97f, w * 0.76f, h, w * 0.62f, h)
+                    close()
+                }
+                drawPath(path = whiteRibbon, color = PureWhite.copy(alpha = 0.88f))
             }
 
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.SpaceBetween
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
                     Surface(
-                        color = PureWhite.copy(alpha = 0.16f),
+                        color = Color(0xFF0B2E6F).copy(alpha = 0.72f),
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, SkyBlue.copy(alpha = 0.45f))
+                        border = BorderStroke(1.dp, Color(0xFF60A5FA).copy(alpha = 0.55f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Default.CloudDone,
+                                imageVector = Icons.Rounded.CloudDone,
                                 contentDescription = null,
-                                tint = PaleBlue,
-                                modifier = Modifier.size(14.dp)
+                                tint = PureWhite,
+                                modifier = Modifier.size(15.dp)
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = badgeText,
-                                style = MaterialTheme.typography.labelSmall,
+                                text = styledBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                 color = PureWhite,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
@@ -519,21 +637,35 @@ fun InstituteHeroBanner(
                     trailingContent?.invoke()
                 }
 
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineLarge,
+                        text = styledTitle,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 23.sp,
+                            lineHeight = 29.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
                         color = PureWhite,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PaleBlue.copy(alpha = 0.92f),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp
+                        ),
+                        color = PaleBlue.copy(alpha = 0.94f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(56.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(goldAccent)
                     )
                 }
             }
@@ -547,9 +679,13 @@ fun StudentAvatar(
     photoBase64: String = "",
     photoUrl: String = "",
     size: Dp = 52.dp,
+    borderWidth: Dp = 2.dp,
     modifier: Modifier = Modifier,
 ) {
-    val bitmap = remember(photoBase64) { ImageUtils.decodeBase64Bitmap(photoBase64) }
+    val targetPx = remember(size) { (size.value * 3f).toInt().coerceIn(96, 360) }
+    val bitmap = remember(photoBase64, targetPx) {
+        if (photoBase64.isBlank()) null else ImageUtils.decodeBase64Scaled(photoBase64, maxDim = targetPx)
+    }
     val initials = remember(name) {
         name.trim()
             .split(Regex("\\s+"))
@@ -558,13 +694,14 @@ fun StudentAvatar(
             .joinToString("") { it.first().uppercaseChar().toString() }
             .ifBlank { "JB" }
     }
+    val initialsFontSize = (size.value * 0.34f).coerceIn(13f, 44f).sp
 
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primaryContainer)
-            .border(1.5.dp, PrimaryBlue.copy(alpha = 0.55f), CircleShape),
+            .border(borderWidth, PrimaryBlue.copy(alpha = 0.65f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         when {
@@ -587,7 +724,7 @@ fun StudentAvatar(
             else -> {
                 Text(
                     text = initials,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = initialsFontSize),
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fontWeight = FontWeight.Bold
                 )
@@ -595,6 +732,14 @@ fun StudentAvatar(
         }
     }
 }
+
+/**
+ * Computes a compact, consistent width for slide-in side navigation drawers:
+ * ~78% of screen width on mobile phones, strictly bounded between 248.dp and 300.dp on tablets/desktop.
+ */
+fun Modifier.compactDrawerWidth(): Modifier = this
+    .fillMaxWidth(0.78f)
+    .widthIn(min = 248.dp, max = 300.dp)
 
 @Composable
 fun StatMetricCard(
@@ -605,63 +750,152 @@ fun StatMetricCard(
     accentColor: Color = PrimaryBlue,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    subtitleIcon: ImageVector? = null,
 ) {
+    val isDark = LocalThemeController.current.isDarkTheme
+    val cardShape = RoundedCornerShape(22.dp)
     Card(
         modifier = modifier
+            .clip(cardShape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(16.dp),
+        shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, BlueSemantic.border),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isDark) accentColor.copy(alpha = 0.28f) else accentColor.copy(alpha = 0.14f)
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 2.dp else 4.dp, pressedElevation = 1.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Signature bottom wave ribbon accent matching reference dashboard cards
+            Canvas(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(cardShape)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accentColor.copy(alpha = 0.13f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(20.dp)
-                    )
+                val w = size.width
+                val h = size.height
+                val softWave = Path().apply {
+                    moveTo(0f, h * 0.87f)
+                    cubicTo(w * 0.30f, h * 0.99f, w * 0.72f, h * 0.92f, w, h * 0.77f)
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f)
+                drawPath(
+                    path = softWave,
+                    color = accentColor.copy(alpha = if (isDark) 0.26f else 0.22f)
+                )
+                val richWave = Path().apply {
+                    moveTo(0f, h * 0.92f)
+                    cubicTo(w * 0.34f, h * 1.02f, w * 0.74f, h * 0.96f, w, h * 0.83f)
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(
+                    path = richWave,
+                    color = accentColor.copy(alpha = if (isDark) 0.85f else 0.95f)
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.displayMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 13.dp, end = 13.dp, top = 13.dp, bottom = 22.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        accentColor.copy(alpha = if (isDark) 0.30f else 0.22f),
+                                        accentColor.copy(alpha = if (isDark) 0.16f else 0.10f)
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = accentColor.copy(alpha = if (isDark) 0.35f else 0.16f),
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(9.dp))
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = if (isDark) PaleBlue else Color(0xFF0F2547),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.displayMedium.copy(
+                        fontSize = 27.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = if (isDark) PureWhite else Color(0xFF071B3E),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(Modifier.height(9.dp))
+
+                Surface(
+                    color = accentColor.copy(alpha = if (isDark) 0.22f else 0.12f),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (subtitleIcon != null) {
+                            Icon(
+                                imageVector = subtitleIcon,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = if (isDark) PaleBlue else Color(0xFF1E293B),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -682,6 +916,7 @@ fun StatusPill(
             text = text,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelSmall,
+            fontFamily = urduAwareFontFamily(text, MaterialTheme.typography.labelSmall.fontFamily),
             color = contentColor,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
@@ -734,12 +969,12 @@ fun SectionCard(
 fun EmptyStateCard(
     title: String,
     subtitle: String,
-    icon: ImageVector = Icons.Default.Inbox,
+    icon: ImageVector = Icons.Rounded.Inbox,
     modifier: Modifier = Modifier,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         border = BorderStroke(1.dp, BlueSemantic.border)
     ) {
@@ -751,8 +986,8 @@ fun EmptyStateCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
@@ -781,45 +1016,88 @@ fun EmptyStateCard(
     }
 }
 
+/**
+ * Unobtrusive background refresh placeholder — shows a thin progress line and quiet
+ * placeholder card shape without distracting "Loading..." / "Synchronizing..." text.
+ */
 @Composable
-fun LoadingCard(label: String = "Synchronizing with Firebase...") {
-    Box(
+fun LoadingCard(label: String = "") {
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(32.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("jmb_loading_card"),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, BlueSemantic.border.copy(alpha = 0.72f))
     ) {
-        RotatingOfficialLogoLoader(
-            size = 64.dp,
-            message = label,
-            testTag = "loading_card_rotating_logo"
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Jmb3DFlipLogoLoader(
+                size = 50.dp,
+                message = label.ifBlank { null },
+                testTag = "jmb_loading_card_emblem"
+            )
+        }
     }
 }
 
 @Composable
-fun ErrorNoticeCard(message: String) {
+fun ErrorNoticeCard(
+    message: String,
+    retryLabel: String? = null,
+    onRetry: (() -> Unit)? = null,
+    testTag: String = "error_notice_card",
+) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
     ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.ErrorOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (onRetry != null) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onRetry,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("${testTag}_retry_button")
+                    ) {
+                        Text(
+                            text = retryLabel ?: "Retry",
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -845,7 +1123,7 @@ fun ThemeToggleIconButton(
         modifier = modifier.testTag(testTag)
     ) {
         Icon(
-            imageVector = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
+            imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
             contentDescription = if (isDark) "Switch to Light Mode" else "Switch to Dark Mode",
             tint = tintOverride ?: if (isDark) SkyBlue else RoyalBlue
         )
@@ -948,7 +1226,7 @@ fun DrawerThemeToggleRow(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isDark) Icons.Default.DarkMode else Icons.Default.LightMode,
+                        imageVector = if (isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
@@ -982,10 +1260,8 @@ fun DrawerThemeToggleRow(
 }
 
 /**
- * Small Madrasah logo icon animated like a 3D globe rotating continuously
- * along one horizontal axis (left-to-right spherical wrap with 3D rim shading
- * and highlight) — neither moving in a 2D circular path nor flipping/squishing
- * edge-on like a coin.
+ * Official Jamiah Muhammadia Badaria emblem rendered with the genuine 3D Y-axis
+ * horizontal flip animation. Replaces the legacy scrolling globe icon.
  */
 @Composable
 fun MadrasahGlobeMiniIcon(
@@ -993,123 +1269,17 @@ fun MadrasahGlobeMiniIcon(
     globeSize: Dp = 46.dp,
     testTag: String = "madrasah_globe_mini_icon",
 ) {
-    val context = LocalContext.current
-    val logoBitmap = remember(context) {
-        val decoded = android.graphics.BitmapFactory.decodeResource(
-            context.resources,
-            R.drawable.logo_jamiah_official
-        )
-        decoded?.asImageBitmap()
-    }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "madrasah_globe_transition")
-    val axisScroll by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = 2400,
-                easing = androidx.compose.animation.core.LinearEasing
-            ),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "madrasah_globe_one_axis_scroll"
+    Jmb3DFlipLogoLoader(
+        modifier = modifier,
+        size = globeSize,
+        showShadow = globeSize >= 32.dp,
+        testTag = testTag,
     )
-
-    Box(
-        modifier = modifier
-            .size(globeSize)
-            .clip(CircleShape)
-            .background(PureWhite)
-            .border(1.5.dp, PrimaryBlue.copy(alpha = 0.72f), CircleShape)
-            .semantics { contentDescription = "Jamiah Muhammadia Badaria rotating globe mini icon" }
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val centerPt = Offset(w / 2f, h / 2f)
-            val radius = size.minDimension / 2f
-
-            // Soft 3D spherical base
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(PureWhite, PaleBlue),
-                    center = Offset(w * 0.35f, h * 0.30f),
-                    radius = radius * 1.15f
-                ),
-                radius = radius,
-                center = centerPt
-            )
-
-            // Faint globe latitude/longitude meridian curves moving in one axis
-            val shiftPx = axisScroll * w
-            val gridColor = SkyBlue.copy(alpha = 0.22f)
-            drawLine(
-                color = gridColor,
-                start = Offset(0f, h * 0.5f),
-                end = Offset(w, h * 0.5f),
-                strokeWidth = 0.8.dp.toPx()
-            )
-            val meridianX1 = (shiftPx % w)
-            val meridianX2 = ((shiftPx + w * 0.5f) % w)
-            drawLine(
-                color = gridColor,
-                start = Offset(meridianX1, 0f),
-                end = Offset(meridianX1, h),
-                strokeWidth = 0.8.dp.toPx()
-            )
-            drawLine(
-                color = gridColor,
-                start = Offset(meridianX2, 0f),
-                end = Offset(meridianX2, h),
-                strokeWidth = 0.8.dp.toPx()
-            )
-
-            // Draw the madrasah crest wrapping seamlessly along ONE horizontal axis (like a globe)
-            if (logoBitmap != null) {
-                val drawSizePx = (size.minDimension * 0.84f).toInt().coerceAtLeast(1)
-                val centerX = ((w - drawSizePx) / 2f).toInt()
-                val topOffset = ((h - drawSizePx) / 2f).toInt()
-                val periodPx = w.toInt().coerceAtLeast(1)
-                val shiftPx = ((axisScroll * periodPx) % periodPx).toInt()
-                val xPrimary = centerX + shiftPx
-                val xSecondary = xPrimary - periodPx
-
-                drawImage(
-                    image = logoBitmap,
-                    dstOffset = androidx.compose.ui.unit.IntOffset(xPrimary, topOffset),
-                    dstSize = androidx.compose.ui.unit.IntSize(drawSizePx, drawSizePx)
-                )
-                drawImage(
-                    image = logoBitmap,
-                    dstOffset = androidx.compose.ui.unit.IntOffset(xSecondary, topOffset),
-                    dstSize = androidx.compose.ui.unit.IntSize(drawSizePx, drawSizePx)
-                )
-            }
-
-            // 3D Spherical globe rim shading + subtle specular highlight (prevents flat coin look)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    0.0f to PureWhite.copy(alpha = 0.22f),
-                    0.55f to Color.Transparent,
-                    0.84f to DeepNavyBlue.copy(alpha = 0.14f),
-                    1.0f to DeepNavyBlue.copy(alpha = 0.34f),
-                    center = Offset(w * 0.38f, h * 0.36f),
-                    radius = radius * 1.05f
-                ),
-                radius = radius,
-                center = centerPt
-            )
-        }
-    }
 }
 
 /**
- * Separate JMB-branded animated mini-icon placed below the stationary main logo.
- * Displays the small madrasah logo moving smoothly along one axis like a 3D globe
- * (not orbiting in a circular path and not flipping flat like a coin).
+ * Separate JMB-branded animated emblem placed below the stationary main crest on SplashScreen.
+ * Uses the genuine 3D Y-axis horizontal flip animation with realistic lighting & depth.
  */
 @Composable
 fun JmbAnimatedMiniIcon(
@@ -1124,8 +1294,9 @@ fun JmbAnimatedMiniIcon(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        MadrasahGlobeMiniIcon(
-            globeSize = badgeSize,
+        Jmb3DFlipLogoLoader(
+            size = badgeSize,
+            showShadow = true,
             testTag = "${testTag}_globe"
         )
         Text(

@@ -87,7 +87,7 @@ class LoginThemeAndLoaderTest {
     }
 
     @Test
-    fun rotatingOfficialLogoLoader_mainLogoRemainsStatic_andGlobeMiniIconIsBelow() {
+    fun rotatingOfficialLogoLoader_usesTrue3DYAxisFlipByDefault_withoutZAxisSpin() {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             JamiahTheme(darkTheme = false) {
@@ -100,23 +100,48 @@ class LoginThemeAndLoaderTest {
         }
         composeRule.mainClock.advanceTimeBy(16)
 
-        val mainLogo = composeRule.onNodeWithTag("test_loader_main_static", useUnmergedTree = true)
-        val globeMini = composeRule.onNodeWithTag("test_loader_globe_mini", useUnmergedTree = true)
-
-        mainLogo.assertIsDisplayed()
-        globeMini.assertIsDisplayed()
+        val loaderNode = composeRule.onNodeWithTag("test_loader")
+        loaderNode.assertIsDisplayed()
         composeRule.onNodeWithText("Loading Jamiah...").assertIsDisplayed()
 
-        val initialMainBounds = mainLogo.getUnclippedBoundsInRoot()
-        val initialMiniBounds = globeMini.getUnclippedBoundsInRoot()
+        val initialSem = loaderNode.fetchSemanticsNode().config
+        val initialY = initialSem[com.example.ui.components.FlipRotationYDegreesKey]
+        val initialZ = initialSem[com.example.ui.components.FlipRotationZDegreesKey]
+        assertEquals(0f, initialZ, 0.001f)
 
-        assertTrue(
-            "Expected globe mini top (${initialMiniBounds.top}) >= main logo bottom (${initialMainBounds.bottom})",
-            initialMiniBounds.top >= initialMainBounds.bottom
-        )
+        // Advance roughly quarter cycle (~460ms of 1850ms) -> approaches edge-on (~90 deg)
+        composeRule.mainClock.advanceTimeBy(460)
+        val quarterSem = loaderNode.fetchSemanticsNode().config
+        val quarterY = quarterSem[com.example.ui.components.FlipRotationYDegreesKey]
+        val quarterWidth = quarterSem[com.example.ui.components.FlipProjectedWidthFactorKey]
+        assertEquals(0f, quarterSem[com.example.ui.components.FlipRotationZDegreesKey], 0.001f)
+        assertTrue("Expected rotationY to advance significantly from $initialY, got $quarterY", quarterY > initialY + 45f)
+        assertTrue("Expected projected width factor to compress near edge-on, got $quarterWidth", quarterWidth < 0.45f)
 
-        composeRule.mainClock.advanceTimeBy(800)
-        assertEquals(initialMainBounds, mainLogo.getUnclippedBoundsInRoot())
-        assertEquals(initialMiniBounds, globeMini.getUnclippedBoundsInRoot())
+        // Advance to ~half cycle (~460ms more) -> opposite-facing back side
+        composeRule.mainClock.advanceTimeBy(460)
+        val halfSem = loaderNode.fetchSemanticsNode().config
+        assertTrue("Expected back face to be visible around 180°", halfSem[com.example.ui.components.FlipIsBackFaceKey])
+        assertEquals(0f, halfSem[com.example.ui.components.FlipRotationZDegreesKey], 0.001f)
+    }
+
+    @Test
+    fun rotatingOfficialLogoLoader_respectsExplicitStationaryOverride() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            JamiahTheme(darkTheme = false) {
+                RotatingOfficialLogoLoader(
+                    size = 76.dp,
+                    message = "Loading...",
+                    stationary = true,
+                    testTag = "stationary_loader"
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(1200)
+        val sem = composeRule.onNodeWithTag("stationary_loader").fetchSemanticsNode().config
+        assertEquals(0f, sem[com.example.ui.components.FlipRotationYDegreesKey], 0.001f)
+        assertEquals(0f, sem[com.example.ui.components.FlipRotationZDegreesKey], 0.001f)
+        assertEquals(1f, sem[com.example.ui.components.FlipProjectedWidthFactorKey], 0.001f)
     }
 }

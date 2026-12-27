@@ -49,6 +49,8 @@ import com.example.ui.components.ErrorNoticeCard
 import com.example.ui.components.LoadingCard
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.UniversalDeleteIconButton
+import com.example.ui.components.UniversalEditIconButton
 import com.example.ui.theme.StatusLeave
 import com.example.ui.theme.StatusLeaveBg
 import com.example.ui.theme.StatusPresent
@@ -129,6 +131,17 @@ fun AdminExamsScreen(
                     .widthIn(max = 880.dp)
                     .fillMaxSize()
             ) {
+                androidx.compose.material3.Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Result Portal • Official Exam Results (Separate from Reward Lists & Monthly Reports)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
                 ScrollableTabRow(selectedTabIndex = subTab, edgePadding = 12.dp) {
                     Tab(selected = subTab == 0, onClick = { subTab = 0 }, text = { Text("Examinations (${exams.size})") })
                     Tab(selected = subTab == 1, onClick = { subTab = 1 }, text = { Text("Results & Cards (${results.size})") })
@@ -216,19 +229,17 @@ fun AdminExamsScreen(
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
-                                                    IconButton(onClick = {
-                                                        editingExam = exam
-                                                        showCreateExamDialog = true
-                                                    }) {
-                                                        Icon(Icons.Default.Edit, contentDescription = "Edit exam")
-                                                    }
-                                                    IconButton(onClick = { viewModel.deleteExamination(exam) }) {
-                                                        Icon(
-                                                            Icons.Default.Delete,
-                                                            contentDescription = "Delete exam",
-                                                            tint = MaterialTheme.colorScheme.error
-                                                        )
-                                                    }
+                                                    UniversalEditIconButton(
+                                                        onClick = {
+                                                            editingExam = exam
+                                                            showCreateExamDialog = true
+                                                        },
+                                                        testTag = "edit_exam_btn_${exam.id}"
+                                                    )
+                                                    UniversalDeleteIconButton(
+                                                        onClick = { viewModel.deleteExamination(exam) },
+                                                        testTag = "delete_exam_btn_${exam.id}"
+                                                    )
                                                 }
                                             }
                                         }

@@ -5,9 +5,87 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import android.util.LruCache
 import java.io.ByteArrayOutputStream
 
 object ImageUtils {
+    private const val BITMAP_CACHE_BYTES = 12 * 1024 * 1024 // 12 MB bounded avatar/photo cache
+
+    private val bitmapCache = object : LruCache<String, Bitmap>(BITMAP_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            value.byteCount.coerceAtLeast(1)
+    }
+
+    private fun cacheKey(base64: String, maxDim: Int): String {
+        val sampleHead = if (base64.length > 24) base64.substring(0, 24) else base64
+        val sampleTail = if (base64.length > 48) base64.substring(base64.length - 24) else ""
+        return "${base64.length}:$maxDim:${base64.hashCode()}:$sampleHead:$sampleTail"
+    }
+
+    @Volatile
+    private var cachedOfficialLogo: Bitmap? = null
+
+    fun invalidateBitmapCache() {
+        bitmapCache.evictAll()
+    }
+
+    /**
+     * Loads the official high-resolution Jamiah Muhammadia Badaria logo (1024x1024)
+     * with density scaling disabled so it remains crystal clear in UI headers,
+     * login screens, cards, and exported PDFs. Caller must NOT recycle this shared bitmap.
+     */
+    fun loadOfficialLogoBitmap(context: Context): Bitmap? {
+        cachedOfficialLogo?.takeIf { !it.isRecycled }?.let { return it }
+        return synchronized(this) {
+            cachedOfficialLogo?.takeIf { !it.isRecycled } ?: run {
+                val opts = BitmapFactory.Options().apply {
+                    inScaled = false
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                val bmp = runCatching {
+                    BitmapFactory.decodeResource(
+                        context.applicationContext.resources,
+                        com.example.R.drawable.logo_jamiah_official,
+                        opts
+                    )
+                }.getOrNull()
+                if (bmp != null) {
+                    cachedOfficialLogo = bmp
+                }
+                bmp
+            }
+        }
+    }
+
+    @Volatile
+    private var cachedOfficialLogoThumb: Bitmap? = null
+
+    /**
+     * Loads a memory-friendly scaled copy of the official Jamiah Muhammadia Badaria logo
+     * for compact UI indicators and overlays without redrawing a 4 MB 1024x1024 bitmap.
+     */
+    fun loadOfficialLogoLoaderBitmap(context: Context, maxDim: Int = 256): Bitmap? {
+        val safeMax = maxDim.coerceIn(64, 512)
+        cachedOfficialLogoThumb?.takeIf { !it.isRecycled && it.width >= safeMax }?.let { return it }
+        return synchronized(this) {
+            cachedOfficialLogoThumb?.takeIf { !it.isRecycled && it.width >= safeMax } ?: run {
+                val full = loadOfficialLogoBitmap(context) ?: return@run null
+                val scale = minOf(safeMax.toFloat() / full.width, safeMax.toFloat() / full.height, 1f)
+                val targetW = (full.width * scale).toInt().coerceAtLeast(1)
+                val targetH = (full.height * scale).toInt().coerceAtLeast(1)
+                val scaled = if (targetW < full.width || targetH < full.height) {
+                    runCatching { Bitmap.createScaledBitmap(full, targetW, targetH, true) }.getOrNull() ?: full
+                } else {
+                    full
+                }
+                if (scaled != full) {
+                    cachedOfficialLogoThumb = scaled
+                }
+                scaled
+            }
+        }
+    }
+
     fun uriToCompressedBase64(context: Context, uri: Uri, maxDim: Int = 256, quality: Int = 76): String? {
         return try {
             val input = context.contentResolver.openInputStream(uri) ?: return null
@@ -28,9 +106,13 @@ object ImageUtils {
 
     fun decodeBase64Bitmap(base64: String): Bitmap? {
         if (base64.isBlank()) return null
+        val key = cacheKey(base64, 0)
+        bitmapCache.get(key)?.takeIf { !it.isRecycled }?.let { return it }
         return try {
             val bytes = Base64.decode(base64, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { bmp ->
+                bitmapCache.put(key, bmp)
+            }
         } catch (_: Exception) {
             null
         }
@@ -38,6 +120,8 @@ object ImageUtils {
 
     fun decodeBase64Scaled(base64: String, maxDim: Int = 240): Bitmap? {
         if (base64.isBlank()) return null
+        val key = cacheKey(base64, maxDim)
+        bitmapCache.get(key)?.takeIf { !it.isRecycled }?.let { return it }
         return try {
             val bytes = Base64.decode(base64, Base64.DEFAULT)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -50,12 +134,17 @@ object ImageUtils {
             val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
             val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
             val ratio = minOf(maxDim.toFloat() / decoded.width, maxDim.toFloat() / decoded.height, 1f)
-            if (ratio >= 0.99f) return decoded
-            val targetW = (decoded.width * ratio).toInt().coerceAtLeast(1)
-            val targetH = (decoded.height * ratio).toInt().coerceAtLeast(1)
-            val scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
-            if (scaled != decoded) decoded.recycle()
-            scaled
+            val result = if (ratio >= 0.99f) {
+                decoded
+            } else {
+                val targetW = (decoded.width * ratio).toInt().coerceAtLeast(1)
+                val targetH = (decoded.height * ratio).toInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
+                if (scaled != decoded) decoded.recycle()
+                scaled
+            }
+            bitmapCache.put(key, result)
+            result
         } catch (_: Exception) {
             null
         }

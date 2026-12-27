@@ -5,9 +5,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.example.data.model.EidSkinPortalHelper
 import com.example.data.model.EidSkinRecord
 import com.example.data.model.EidSkinStudent
@@ -62,9 +65,14 @@ class EidSkinAndNavRobolectricTest {
 
         // Complete request -> button re-enables and displays success status
         gate.complete(Result.success(Uri.parse("content://downloads/public_downloads/1")))
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Complete PDF Report generated and saved to Downloads/JamiahBadaria.")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("eid_generate_pdf_report_btn").assertIsEnabled()
-        composeRule.onNodeWithText("Complete PDF Report generated and saved to Downloads/JamiahBadaria.").assertIsDisplayed()
+        composeRule.onNodeWithText("Complete PDF Report generated and saved to Downloads/JamiahBadaria.")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test
@@ -94,21 +102,31 @@ class EidSkinAndNavRobolectricTest {
             }
         }
 
-        // Verify optional skin photo hides "Skin Photo & Name" and uses "Skin Name"
-        composeRule.onNodeWithText("Skin Name").assertIsDisplayed()
+        // Either the live PdfRenderer preview page renders OR the fallback summary table shows "Skin Name" (never "Skin Photo & Name")
+        val hasRenderedPdf = composeRule.onAllNodesWithTag("eid_pdf_rendered_page_1").fetchSemanticsNodes().isNotEmpty()
+        if (!hasRenderedPdf) {
+            composeRule.onNodeWithText("Skin Name").performScrollTo().assertIsDisplayed()
+        }
         composeRule.onNodeWithText("Skin Photo & Name").assertDoesNotExist()
         composeRule.onNodeWithText("No photo uploaded").assertDoesNotExist()
 
         // Click #1 fails -> error shown, button re-enabled
-        composeRule.onNodeWithTag("eid_generate_pdf_report_btn").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Simulated export error").assertIsDisplayed()
-        composeRule.onNodeWithTag("eid_generate_pdf_report_btn").assertIsEnabled()
+        composeRule.onNodeWithTag("eid_generate_pdf_report_btn").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Simulated export error").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Simulated export error").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("eid_generate_pdf_report_btn").performScrollTo().assertIsEnabled()
 
         // Click #2 succeeds -> clean retry works
         composeRule.onNodeWithTag("eid_generate_pdf_report_btn").performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Complete PDF Report generated and saved to Downloads/JamiahBadaria.")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         assertEquals(2, calls.get())
-        composeRule.onNodeWithText("Complete PDF Report generated and saved to Downloads/JamiahBadaria.").assertIsDisplayed()
+        composeRule.onNodeWithText("Complete PDF Report generated and saved to Downloads/JamiahBadaria.")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

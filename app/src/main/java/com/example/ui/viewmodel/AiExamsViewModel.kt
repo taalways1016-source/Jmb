@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,9 +13,13 @@ import com.example.data.model.AiGeneratedPaper
 import com.example.data.model.AiPaperEvaluationResult
 import com.example.data.model.DiagnosticItem
 import com.example.data.model.ExamLanguage
+import com.example.data.model.HandwritingRecognitionReport
+import com.example.data.model.PaperMarksValidation
 import com.example.data.model.ParsedQrInfo
 import com.example.data.model.QuestionBankItem
 import com.example.data.model.QuestionType
+import com.example.data.model.RecognitionConfidenceLevel
+import com.example.ui.theme.BlueSemantic
 import com.example.util.ComputerizedCheckingEngine
 import com.example.util.FirebaseDiagnosticRunner
 import com.example.util.PreloadedQuestionBank
@@ -31,6 +36,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 private const val VM_TAG = "AiExamsViewModel"
@@ -49,12 +57,16 @@ data class PaperGeneratorUiState(
     val subjectName: String = "Mathematics",
     val chapterName: String = "All Chapters",
     val examType: String = "Annual Examination",
+    val examDate: String = SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date()),
     val timeAllowed: String = "2 Hours",
-    val totalMarksText: String = "100",
-    val instructionsText: String = "Attempt all questions.\nWrite neatly and legibly.\nAll questions carry marks as indicated.",
+    val totalMarksText: String = "",
+    val instructionsText: String = "Attempt all questions.\nWrite neatly and legibly.\nMarks are indicated against each question.",
     val includeQrCode: Boolean = true,
+    val includeAnswerSpaces: Boolean = true,
     val rawPastedText: String = "",
+    val importedFileName: String? = null,
     val questions: List<AiExamQuestion> = emptyList(),
+    val marksValidation: PaperMarksValidation = PaperMarksValidation(),
     val questionBank: List<QuestionBankItem> = PreloadedQuestionBank.sampleBank,
     val selectedBankIds: Set<String> = emptySet(),
     val generatedPaperState: AiTaskState<AiGeneratedPaper> = AiTaskState.Idle,
@@ -65,7 +77,9 @@ data class PaperGeneratorUiState(
 data class PaperCheckingUiState(
     val language: ExamLanguage = ExamLanguage.ENGLISH,
     val sheetPages: List<Bitmap> = emptyList(),
+    val selectedPageIndex: Int = 0,
     val detectedQr: ParsedQrInfo? = null,
+    val recognitionReport: HandwritingRecognitionReport? = null,
     val studentId: String = "",
     val studentName: String = "",
     val rollNumber: String = "",
@@ -73,6 +87,7 @@ data class PaperCheckingUiState(
     val examTitle: String = "Annual Examination – 2026",
     val className: String = "10th",
     val subjectName: String = "Mathematics",
+    val passingPercentageText: String = "40",
     val teacherAnswerKey: String = "",
     val ocrState: AiTaskState<String> = AiTaskState.Idle,
     val reviewedOcrText: String = "",
@@ -99,22 +114,30 @@ class AiExamsViewModel : ViewModel() {
     val diagnosticsState: StateFlow<DiagnosticsUiState> = _diagnosticsState.asStateFlow()
 
     init {
-        // Pre-populate with default questions for convenience
-        val defaultQuestions = PreloadedQuestionBank.sampleBank.take(3).map { item ->
+        val defaultQuestions = PreloadedQuestionBank.sampleBank.take(4).map { item ->
             AiExamQuestion(
                 id = item.id,
                 type = item.type,
                 prompt = item.prompt,
                 options = item.options,
                 marks = item.marks,
+                marksSpecifiedExplicitly = true,
+                expectedAnswerLines = item.type.defaultAnswerLines(),
                 answerKeyHint = item.answerKey,
                 acceptedKeywords = item.keywords
             )
         }
-        _generatorState.update { it.copy(questions = defaultQuestions) }
+        val validation = RawPaperParser.validateMarks(defaultQuestions, null)
+        _generatorState.update {
+            it.copy(
+                questions = defaultQuestions,
+                totalMarksText = validation.calculatedTotalMarks.toString(),
+                marksValidation = validation
+            )
+        }
     }
 
-    // --- Paper Generator Operations (100% Computerized, NO AI) ---
+    // --- Paper Generator Operations (100% Deterministic, ZERO AI) ---
 
     fun setGeneratorLanguage(lang: ExamLanguage) {
         _generatorState.update { curr ->
@@ -127,7 +150,7 @@ class AiExamsViewModel : ViewModel() {
             val updatedInstr = if (lang == ExamLanguage.URDU && curr.instructionsText.startsWith("Attempt all")) {
                 "تمام سوالات کے جوابات دیں۔\nصاف اور واضح لکھیں۔\nہر سوال کے سامنے اس کے نمبر درج ہیں۔"
             } else if (lang == ExamLanguage.ENGLISH && curr.instructionsText.startsWith("تمام سوالات")) {
-                "Attempt all questions.\nWrite neatly and legibly.\nAll questions carry marks as indicated."
+                "Attempt all questions.\nWrite neatly and legibly.\nMarks are indicated against each question."
             } else curr.instructionsText
 
             val updatedTime = if (lang == ExamLanguage.URDU && curr.timeAllowed == "2 Hours") "2 گھنٹے"
@@ -141,6 +164,9 @@ class AiExamsViewModel : ViewModel() {
                 timeAllowed = updatedTime
             )
         }
+        if (_generatorState.value.generatedPaperState is AiTaskState.Success) {
+            assemblePaperFromQuestions()
+        }
     }
 
     fun updateGeneratorMetadata(
@@ -149,24 +175,45 @@ class AiExamsViewModel : ViewModel() {
         subjectName: String? = null,
         chapterName: String? = null,
         examType: String? = null,
+        examDate: String? = null,
         timeAllowed: String? = null,
         totalMarksText: String? = null,
         instructionsText: String? = null,
         includeQrCode: Boolean? = null,
+        includeAnswerSpaces: Boolean? = null,
     ) {
         _generatorState.update { curr ->
+            val nextMarksText = totalMarksText ?: curr.totalMarksText
+            val validation = RawPaperParser.validateMarks(curr.questions, nextMarksText.trim().toIntOrNull())
             curr.copy(
                 examTitle = examTitle ?: curr.examTitle,
                 className = className ?: curr.className,
                 subjectName = subjectName ?: curr.subjectName,
                 chapterName = chapterName ?: curr.chapterName,
                 examType = examType ?: curr.examType,
+                examDate = examDate ?: curr.examDate,
                 timeAllowed = timeAllowed ?: curr.timeAllowed,
-                totalMarksText = totalMarksText ?: curr.totalMarksText,
+                totalMarksText = nextMarksText,
                 instructionsText = instructionsText ?: curr.instructionsText,
                 includeQrCode = includeQrCode ?: curr.includeQrCode,
+                includeAnswerSpaces = includeAnswerSpaces ?: curr.includeAnswerSpaces,
+                marksValidation = validation,
                 paperSavedSuccess = false
             )
+        }
+    }
+
+    fun syncDeclaredMarksToCalculatedTotal() {
+        _generatorState.update { curr ->
+            val calc = curr.questions.sumOf { it.marks }
+            val nextValidation = RawPaperParser.validateMarks(curr.questions, calc)
+            curr.copy(
+                totalMarksText = calc.toString(),
+                marksValidation = nextValidation
+            )
+        }
+        if (_generatorState.value.generatedPaperState is AiTaskState.Success) {
+            assemblePaperFromQuestions()
         }
     }
 
@@ -174,27 +221,148 @@ class AiExamsViewModel : ViewModel() {
         _generatorState.update { it.copy(rawPastedText = text) }
     }
 
+    fun loadSampleFormatIntoEditor() {
+        val sample = if (_generatorState.value.language == ExamLanguage.URDU) {
+            """
+            Subject: اسلامیات
+            Class: دہم
+            Exam: سالانہ امتحان – 2026
+            Time: 2 گھنٹے
+            Total Marks: 16
+            
+            Section A: MCQs (1 x 2 = 2)
+            Q1. [1m] غزوہ خندق کا دوسرا نام کیا ہے؟ (الف) غزوہ احزاب (ب) غزوہ بدر (ج) غزوہ تبوک (د) غزوہ حنین
+            Q2. [1m] قرآن مجید میں کل کتنی سورتیں ہیں؟ (الف) 110 (ب) 114 (ج) 120 (د) 99
+            
+            Section B: Short Questions
+            Q3. [3m] حدیث شریف 'طلب العلم فریضۃ' کی مختصر تشریح لکھیں۔
+            Q4. [3m] زکوٰۃ کے کوئی سے تین مصارف تحریر کریں۔
+            
+            Section C: Long Questions
+            Q5. [8m] صبر و استقامت کی اہمیت قرآن و سنت کی روشنی میں تفصیل سے بیان کریں۔
+            """.trimIndent()
+        } else {
+            """
+            Subject: Mathematics
+            Class: 10th Grade
+            Exam: Annual Examination – 2026
+            Time: 2 Hours
+            Total Marks: 15
+            
+            Section A: MCQs (1 x 2 = 2)
+            Q1. [1m] Standard form of a quadratic equation is: (A) ax^2 + bx + c = 0 (B) ax + b = 0 (C) ax^3 + b = 0 (D) x + y = 0
+            Q2. [1m] Which of the following is the only even prime number? (A) 2 (B) 4 (C) 6 (D) 8
+            
+            Section B: Fill in the Blanks
+            Q3. [1m] The sum of angles in any triangle equals _____ degrees.
+            
+            Section C: True / False
+            Q4. [1m] Every rational number is a real number. (True/False)
+            
+            Section D: Short Questions
+            Q5. [3m] Solve by factorization: x^2 - x - 20 = 0.
+            Q6. [3m] Define a discriminant and state its formula.
+            
+            Section E: Long Questions
+            Q7. [5m] Prove that the sum of the interior angles of a triangle is 180 degrees.
+            """.trimIndent()
+        }
+        _generatorState.update { it.copy(rawPastedText = sample, importedFileName = null) }
+    }
+
+    fun importBulkQuestionsFromFile(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val (fileName, content) = withContext(Dispatchers.IO) {
+                    val name = queryFileName(context, uri) ?: "question_bank.txt"
+                    val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Could not read selected file.")
+                    name to text
+                }
+                if (content.isBlank()) {
+                    _generatorState.update {
+                        it.copy(generatedPaperState = AiTaskState.Error("Selected file '$fileName' is empty."))
+                    }
+                    return@launch
+                }
+                val snap = _generatorState.value
+                val parsed = RawPaperParser.parseImportedFileContent(content, fileName, snap.language)
+                _generatorState.update { curr ->
+                    curr.copy(
+                        language = parsed.language,
+                        examTitle = parsed.examTitle.ifBlank { curr.examTitle },
+                        className = parsed.className.ifBlank { curr.className },
+                        subjectName = parsed.subjectName.ifBlank { curr.subjectName },
+                        timeAllowed = parsed.timeAllowed.ifBlank { curr.timeAllowed },
+                        totalMarksText = parsed.totalMarks.toString(),
+                        instructionsText = parsed.instructions.joinToString("\n"),
+                        rawPastedText = content,
+                        importedFileName = fileName,
+                        questions = parsed.questions.ifEmpty { curr.questions },
+                        marksValidation = parsed.marksValidation,
+                        generatedPaperState = if (parsed.questions.isNotEmpty()) AiTaskState.Success(parsed) else AiTaskState.Error("No questions detected inside '$fileName'."),
+                        paperSavedSuccess = false
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(VM_TAG, "Bulk file import error", e)
+                _generatorState.update {
+                    it.copy(generatedPaperState = AiTaskState.Error(e.localizedMessage ?: "Unsupported or unreadable question file."))
+                }
+            }
+        }
+    }
+
+    private fun queryFileName(context: Context, uri: Uri): String? {
+        return runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment
+    }
+
     fun parseRawMaterialAndAssemblePaper() {
         val snap = _generatorState.value
         val raw = snap.rawPastedText.trim()
         if (raw.isBlank()) {
             _generatorState.update {
-                it.copy(generatedPaperState = AiTaskState.Error("Please paste raw examination material into the editor first."))
+                it.copy(generatedPaperState = AiTaskState.Error("Please paste or import raw examination material first."))
             }
             return
         }
 
-        val parsed = RawPaperParser.parseRawText(raw, snap.language)
+        val parsed = RawPaperParser.parseRawText(raw, snap.language).let { base ->
+            if (snap.examDate.isNotBlank() && !raw.contains("Date:", ignoreCase = true) && !raw.contains("تاریخ:")) {
+                base.copy(examDate = snap.examDate)
+            } else base
+        }
+        val finalQuestions = parsed.questions.ifEmpty { snap.questions }
+        val validation = RawPaperParser.validateMarks(
+            finalQuestions,
+            parsed.marksValidation.declaredTotalMarks ?: snap.totalMarksText.trim().toIntOrNull()
+        )
+        val assembled = parsed.copy(
+            questions = finalQuestions,
+            totalMarks = validation.declaredTotalMarks ?: validation.calculatedTotalMarks,
+            marksValidation = validation,
+            includeQrCode = snap.includeQrCode,
+            includeAnswerSpaces = snap.includeAnswerSpaces
+        )
         _generatorState.update { curr ->
             curr.copy(
-                examTitle = parsed.examTitle.ifBlank { curr.examTitle },
-                className = parsed.className.ifBlank { curr.className },
-                subjectName = parsed.subjectName.ifBlank { curr.subjectName },
-                timeAllowed = parsed.timeAllowed.ifBlank { curr.timeAllowed },
-                totalMarksText = parsed.totalMarks.toString(),
-                instructionsText = parsed.instructions.joinToString("\n"),
-                questions = parsed.questions.ifEmpty { curr.questions },
-                generatedPaperState = AiTaskState.Success(parsed),
+                language = assembled.language,
+                examTitle = assembled.examTitle.ifBlank { curr.examTitle },
+                className = assembled.className.ifBlank { curr.className },
+                subjectName = assembled.subjectName.ifBlank { curr.subjectName },
+                examDate = assembled.examDate.ifBlank { curr.examDate },
+                timeAllowed = assembled.timeAllowed.ifBlank { curr.timeAllowed },
+                totalMarksText = (assembled.marksValidation.declaredTotalMarks ?: assembled.marksValidation.calculatedTotalMarks).toString(),
+                instructionsText = assembled.instructions.joinToString("\n"),
+                questions = finalQuestions,
+                marksValidation = validation,
+                generatedPaperState = if (finalQuestions.isNotEmpty()) AiTaskState.Success(assembled) else AiTaskState.Error("No questions detected. Start questions with Q1., Q2. or 1., 2."),
                 paperSavedSuccess = false
             )
         }
@@ -204,33 +372,39 @@ class AiExamsViewModel : ViewModel() {
         val snap = _generatorState.value
         if (snap.questions.isEmpty()) {
             _generatorState.update {
-                it.copy(generatedPaperState = AiTaskState.Error("Please add at least one question to assemble the paper."))
+                it.copy(generatedPaperState = AiTaskState.Error("Please add or paste at least one question to generate the paper."))
             }
             return
         }
 
-        val targetMarks = snap.totalMarksText.trim().toIntOrNull()
-            ?: snap.questions.sumOf { it.marks }.coerceAtLeast(1)
-
+        val sortedQuestions = snap.questions.sortedBy { it.type.ordinal }
+        val declared = snap.totalMarksText.trim().toIntOrNull()
+        val validation = RawPaperParser.validateMarks(sortedQuestions, declared)
+        val targetMarks = declared ?: validation.calculatedTotalMarks.coerceAtLeast(1)
         val instructionsList = snap.instructionsText.lines().map { it.trim() }.filter { it.isNotEmpty() }
 
         val assembled = AiGeneratedPaper(
             instituteName = "Jamiah Muhammadia Badaria",
             urduInstituteName = "جامعہ محمدیہ بدریہ",
             motto = "علم • عمل • اصلاح",
+            englishSubtitle = "Knowledge • Discipline • Excellence",
             language = snap.language,
             examTitle = snap.examTitle.ifBlank { "Annual Examination – 2026" },
             className = snap.className.ifBlank { "General" },
             subjectName = snap.subjectName.ifBlank { "General Studies" },
+            examDate = snap.examDate,
             timeAllowed = snap.timeAllowed.ifBlank { "2 Hours" },
             totalMarks = targetMarks,
             instructions = instructionsList,
-            questions = snap.questions.sortedBy { it.type.ordinal },
+            questions = sortedQuestions,
             includeQrCode = snap.includeQrCode,
-            rawPastedText = snap.rawPastedText
+            includeAnswerSpaces = snap.includeAnswerSpaces,
+            rawPastedText = snap.rawPastedText,
+            marksValidation = validation
         )
         _generatorState.update {
             it.copy(
+                marksValidation = validation,
                 generatedPaperState = AiTaskState.Success(assembled),
                 paperSavedSuccess = false
             )
@@ -245,16 +419,23 @@ class AiExamsViewModel : ViewModel() {
             } else {
                 curr.questions + question
             }
-            curr.copy(questions = next, paperSavedSuccess = false)
+            val valRes = RawPaperParser.validateMarks(next, curr.totalMarksText.trim().toIntOrNull())
+            curr.copy(questions = next, marksValidation = valRes, paperSavedSuccess = false)
         }
         assemblePaperFromQuestions()
     }
 
     fun removeQuestion(questionId: String) {
         _generatorState.update { curr ->
-            curr.copy(questions = curr.questions.filterNot { it.id == questionId }, paperSavedSuccess = false)
+            val next = curr.questions.filterNot { it.id == questionId }
+            val valRes = RawPaperParser.validateMarks(next, curr.totalMarksText.trim().toIntOrNull())
+            curr.copy(questions = next, marksValidation = valRes, paperSavedSuccess = false)
         }
-        assemblePaperFromQuestions()
+        if (_generatorState.value.questions.isNotEmpty()) {
+            assemblePaperFromQuestions()
+        } else {
+            _generatorState.update { it.copy(generatedPaperState = AiTaskState.Idle) }
+        }
     }
 
     fun moveQuestionUp(index: Int) {
@@ -289,6 +470,8 @@ class AiExamsViewModel : ViewModel() {
             prompt = item.prompt,
             options = item.options,
             marks = item.marks,
+            marksSpecifiedExplicitly = true,
+            expectedAnswerLines = item.type.defaultAnswerLines(),
             answerKeyHint = item.answerKey,
             acceptedKeywords = item.keywords
         )
@@ -308,16 +491,21 @@ class AiExamsViewModel : ViewModel() {
                 prompt = item.prompt,
                 options = item.options,
                 marks = item.marks,
+                marksSpecifiedExplicitly = true,
+                expectedAnswerLines = item.type.defaultAnswerLines(),
                 answerKeyHint = item.answerKey,
                 acceptedKeywords = item.keywords
             )
         }
+        val calcTotal = assembledQuestions.sumOf { it.marks }
+        val validation = RawPaperParser.validateMarks(assembledQuestions, calcTotal)
         _generatorState.update { curr ->
             curr.copy(
                 className = selectedClass,
                 subjectName = selectedSubject,
                 questions = assembledQuestions,
-                totalMarksText = assembledQuestions.sumOf { it.marks }.toString()
+                totalMarksText = calcTotal.toString(),
+                marksValidation = validation
             )
         }
         assemblePaperFromQuestions()
@@ -337,6 +525,7 @@ class AiExamsViewModel : ViewModel() {
                         "examTitle" to paper.examTitle,
                         "className" to paper.className,
                         "subjectName" to paper.subjectName,
+                        "examDate" to paper.examDate,
                         "timeAllowed" to paper.timeAllowed,
                         "totalMarks" to paper.totalMarks,
                         "language" to paper.language.name,
@@ -359,10 +548,20 @@ class AiExamsViewModel : ViewModel() {
         _generatorState.update { it.copy(generatedPaperState = AiTaskState.Success(paper)) }
     }
 
-    // --- Paper Checking Operations (100% Computerized Engine, NO AI) ---
+    // --- Paper Checking & HTR Operations (100% Rule-Based Checking, ZERO AI) ---
 
     fun setCheckingLanguage(lang: ExamLanguage) {
         _checkingState.update { it.copy(language = lang) }
+        if (_checkingState.value.sheetPages.isNotEmpty()) {
+            reprocessScannedSheets()
+        }
+    }
+
+    fun selectScannedPage(index: Int) {
+        _checkingState.update { curr ->
+            val clamped = index.coerceIn(0, (curr.sheetPages.size - 1).coerceAtLeast(0))
+            curr.copy(selectedPageIndex = clamped)
+        }
     }
 
     fun updateCheckingMetadata(
@@ -373,6 +572,7 @@ class AiExamsViewModel : ViewModel() {
         examTitle: String? = null,
         className: String? = null,
         subjectName: String? = null,
+        passingPercentageText: String? = null,
         teacherAnswerKey: String? = null,
         reviewedOcrText: String? = null,
     ) {
@@ -385,6 +585,7 @@ class AiExamsViewModel : ViewModel() {
                 examTitle = examTitle ?: curr.examTitle,
                 className = className ?: curr.className,
                 subjectName = subjectName ?: curr.subjectName,
+                passingPercentageText = passingPercentageText ?: curr.passingPercentageText,
                 teacherAnswerKey = teacherAnswerKey ?: curr.teacherAnswerKey,
                 reviewedOcrText = reviewedOcrText ?: curr.reviewedOcrText,
                 resultSavedSuccess = false
@@ -393,51 +594,46 @@ class AiExamsViewModel : ViewModel() {
     }
 
     fun importAnswerSheetPdf(context: Context, pdfUri: Uri) {
+        val lang = _checkingState.value.language
         _checkingState.update { it.copy(ocrState = AiTaskState.Loading) }
         viewModelScope.launch {
             try {
                 val rendered = withContext(Dispatchers.IO) {
-                    QrAndDocumentVisionHelper.renderPdfAndScanQr(context, pdfUri, maxPages = 6).getOrThrow()
+                    QrAndDocumentVisionHelper.renderPdfAndScanQr(context, pdfUri, maxPages = 8).getOrThrow()
                 }
-                val ocrBuffer = StringBuilder()
-                withContext(Dispatchers.IO) {
-                    for ((idx, bmp) in rendered.pages.withIndex()) {
-                        val text = QrAndDocumentVisionHelper.extractLocalLatinText(bmp)
-                        if (text.isNotBlank()) {
-                            ocrBuffer.append("--- Page ${idx + 1} ---\n").append(text).append("\n\n")
-                        }
-                    }
+                val report = withContext(Dispatchers.IO) {
+                    QrAndDocumentVisionHelper.recognizeHandwrittenAnswerSheets(rendered.pages, lang)
                 }
-                val finalOcr = ocrBuffer.toString().trim()
-                applyPagesAndLocalOcr(rendered.pages, rendered.detectedQr, finalOcr)
+                applyRecognitionResults(rendered.pages, rendered.detectedQr, report)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(VM_TAG, "PDF OCR extraction failed", e)
+                Log.e(VM_TAG, "PDF HTR failed", e)
                 _checkingState.update {
-                    it.copy(ocrState = AiTaskState.Error(e.localizedMessage ?: "Failed to read PDF document."))
+                    it.copy(ocrState = AiTaskState.Error(e.localizedMessage ?: "Failed to process PDF document."))
                 }
             }
         }
     }
 
     fun importAnswerSheetImage(context: Context, imageUri: Uri) {
+        val lang = _checkingState.value.language
         _checkingState.update { it.copy(ocrState = AiTaskState.Loading) }
         viewModelScope.launch {
             try {
                 val (bmp, qr) = withContext(Dispatchers.IO) {
                     QrAndDocumentVisionHelper.loadImageAndScanQr(context, imageUri).getOrThrow()
                 }
-                val localOcr = withContext(Dispatchers.IO) {
-                    QrAndDocumentVisionHelper.extractLocalLatinText(bmp)
+                val report = withContext(Dispatchers.IO) {
+                    QrAndDocumentVisionHelper.recognizeHandwrittenAnswerSheets(listOf(bmp), lang)
                 }
-                applyPagesAndLocalOcr(listOf(bmp), qr, localOcr)
+                applyRecognitionResults(listOf(bmp), qr, report)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(VM_TAG, "Image OCR extraction failed", e)
+                Log.e(VM_TAG, "Image HTR failed", e)
                 _checkingState.update {
-                    it.copy(ocrState = AiTaskState.Error(e.localizedMessage ?: "Failed to read image document."))
+                    it.copy(ocrState = AiTaskState.Error(e.localizedMessage ?: "Failed to process image."))
                 }
             }
         }
@@ -445,43 +641,147 @@ class AiExamsViewModel : ViewModel() {
 
     fun importScannedAnswerSheets(pages: List<Bitmap>, detectedQr: ParsedQrInfo?) {
         if (pages.isEmpty()) return
+        val lang = _checkingState.value.language
         _checkingState.update { it.copy(ocrState = AiTaskState.Loading) }
         viewModelScope.launch {
             try {
-                val ocrBuf = StringBuilder()
-                withContext(Dispatchers.IO) {
-                    for ((idx, bmp) in pages.withIndex()) {
-                        val txt = QrAndDocumentVisionHelper.extractLocalLatinText(bmp)
-                        if (txt.isNotBlank()) {
-                            ocrBuf.append("--- Page ${idx + 1} ---\n").append(txt).append("\n\n")
-                        }
-                    }
+                val report = withContext(Dispatchers.IO) {
+                    QrAndDocumentVisionHelper.recognizeHandwrittenAnswerSheets(pages, lang)
                 }
-                applyPagesAndLocalOcr(pages, detectedQr, ocrBuf.toString().trim())
+                applyRecognitionResults(pages, detectedQr, report)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(VM_TAG, "Scanned pages OCR failed", e)
+                Log.e(VM_TAG, "Scanned pages HTR failed", e)
                 _checkingState.update {
-                    it.copy(ocrState = AiTaskState.Error(e.localizedMessage ?: "OCR failed on scanned pages."))
+                    it.copy(ocrState = AiTaskState.Error(e.localizedMessage ?: "Handwriting recognition failed on scanned pages."))
                 }
             }
         }
     }
 
-    private fun applyPagesAndLocalOcr(pages: List<Bitmap>, qr: ParsedQrInfo?, ocrText: String) {
+    fun rotateSelectedScannedPage90() {
+        val snap = _checkingState.value
+        val idx = snap.selectedPageIndex
+        val page = snap.sheetPages.getOrNull(idx) ?: return
+        viewModelScope.launch {
+            val rotated = withContext(Dispatchers.IO) {
+                QrAndDocumentVisionHelper.rotateBitmap90(page)
+            }
+            val updatedPages = snap.sheetPages.toMutableList().apply { set(idx, rotated) }
+            _checkingState.update { it.copy(sheetPages = updatedPages) }
+            reprocessScannedSheets()
+        }
+    }
+
+    fun reprocessScannedSheets() {
+        val snap = _checkingState.value
+        if (snap.sheetPages.isEmpty()) return
+        _checkingState.update { it.copy(ocrState = AiTaskState.Loading) }
+        viewModelScope.launch {
+            try {
+                val (enhancedPages, report) = withContext(Dispatchers.IO) {
+                    val processed = snap.sheetPages.map { bmp ->
+                        val bounds = QrAndDocumentVisionHelper.detectDocumentBoundary(bmp)
+                        QrAndDocumentVisionHelper.processScannedDocumentPage(bmp, bounds, enhanceContrast = true)
+                    }
+                    val rep = QrAndDocumentVisionHelper.recognizeHandwrittenAnswerSheets(processed, snap.language)
+                    processed to rep
+                }
+                applyRecognitionResults(enhancedPages, snap.detectedQr, report)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(VM_TAG, "Reprocess HTR failed", e)
+                _checkingState.update {
+                    it.copy(ocrState = AiTaskState.Error(e.localizedMessage ?: "Reprocessing failed."))
+                }
+            }
+        }
+    }
+
+    private fun applyRecognitionResults(
+        pages: List<Bitmap>,
+        qr: ParsedQrInfo?,
+        report: HandwritingRecognitionReport,
+    ) {
         _checkingState.update { curr ->
             val validQr = qr?.takeIf { it.isValid }
+            val combinedText = report.fullRecognizedText.ifBlank {
+                report.regions.mapNotNull { r ->
+                    val txt = r.editedText.ifBlank { r.rawText }
+                    if (txt.isBlank()) null else if (r.detectedQuestionNumber != null) "Q${r.detectedQuestionNumber}: $txt" else txt
+                }.joinToString("\n")
+            }
             curr.copy(
                 sheetPages = pages,
+                selectedPageIndex = 0,
                 detectedQr = qr ?: curr.detectedQr,
+                recognitionReport = report,
                 studentId = validQr?.studentId ?: curr.studentId,
                 rollNumber = validQr?.rollNumber ?: curr.rollNumber,
                 examId = validQr?.examId ?: curr.examId,
                 subjectName = validQr?.extraFields?.get("subject") ?: curr.subjectName,
                 className = validQr?.extraFields?.get("class") ?: curr.className,
-                ocrState = AiTaskState.Success(ocrText),
-                reviewedOcrText = ocrText.ifBlank { curr.reviewedOcrText },
+                ocrState = AiTaskState.Success(combinedText),
+                reviewedOcrText = combinedText.ifBlank { curr.reviewedOcrText },
+                evaluationState = AiTaskState.Idle,
+                resultSavedSuccess = false
+            )
+        }
+    }
+
+    fun updateRecognizedRegion(
+        regionId: String,
+        newQuestionNumber: Int? = null,
+        newEditedText: String? = null,
+        approveRegion: Boolean? = null,
+    ) {
+        _checkingState.update { curr ->
+            val report = curr.recognitionReport ?: return@update curr
+            val updatedRegions = report.regions.map { r ->
+                if (r.id == regionId) {
+                    val approved = approveRegion ?: (newEditedText != null || r.isTeacherApproved)
+                    r.copy(
+                        detectedQuestionNumber = newQuestionNumber ?: r.detectedQuestionNumber,
+                        questionNumberConfirmed = if (newQuestionNumber != null) true else r.questionNumberConfirmed,
+                        editedText = newEditedText ?: r.editedText,
+                        isTeacherApproved = approved,
+                        isUrduUnsupportedFallback = if (approved && !(newEditedText ?: r.editedText).isBlank()) false else r.isUrduUnsupportedFallback,
+                        confidenceLevel = if (approved) RecognitionConfidenceLevel.HIGH else r.confidenceLevel,
+                        confidenceScore = if (approved) 1.0f else r.confidenceScore
+                    )
+                } else r
+            }
+            val syncedText = updatedRegions.mapNotNull { r ->
+                val txt = r.editedText.ifBlank { r.rawText }
+                if (txt.isBlank()) null else if (r.detectedQuestionNumber != null) "Q${r.detectedQuestionNumber}: $txt" else txt
+            }.joinToString("\n")
+
+            val updatedReport = report.copy(
+                regions = updatedRegions,
+                fullRecognizedText = syncedText,
+                highConfidenceCount = updatedRegions.count { it.confidenceLevel == RecognitionConfidenceLevel.HIGH && !it.isBlankRegion },
+                mediumConfidenceCount = updatedRegions.count { it.confidenceLevel == RecognitionConfidenceLevel.MEDIUM && !it.isBlankRegion },
+                lowConfidenceCount = updatedRegions.count { it.confidenceLevel == RecognitionConfidenceLevel.LOW && !it.isBlankRegion }
+            )
+            curr.copy(
+                recognitionReport = updatedReport,
+                reviewedOcrText = syncedText.ifBlank { curr.reviewedOcrText },
+                resultSavedSuccess = false
+            )
+        }
+    }
+
+    fun resetCheckingSession() {
+        _checkingState.update { curr ->
+            curr.copy(
+                sheetPages = emptyList(),
+                selectedPageIndex = 0,
+                detectedQr = null,
+                recognitionReport = null,
+                ocrState = AiTaskState.Idle,
+                reviewedOcrText = "",
                 evaluationState = AiTaskState.Idle,
                 resultSavedSuccess = false
             )
@@ -492,46 +792,45 @@ class AiExamsViewModel : ViewModel() {
         val snap = _checkingState.value
         if (snap.teacherAnswerKey.isBlank()) {
             _checkingState.update {
-                it.copy(evaluationState = AiTaskState.Error("Please enter the teacher's answer key or marking scheme."))
+                it.copy(evaluationState = AiTaskState.Error("Please enter the teacher's answer key / marking scheme."))
             }
             return
         }
-        if (snap.reviewedOcrText.isBlank() && snap.sheetPages.isEmpty()) {
+        val regions = snap.recognitionReport?.regions.orEmpty()
+        if (snap.reviewedOcrText.isBlank() && regions.isEmpty() && snap.sheetPages.isEmpty()) {
             _checkingState.update {
-                it.copy(evaluationState = AiTaskState.Error("Please scan or enter student answers first."))
+                it.copy(evaluationState = AiTaskState.Error("Please scan, upload, or enter student answers first."))
             }
             return
         }
 
-        _checkingState.update { it.copy(evaluationState = AiTaskState.Loading) }
-        viewModelScope.launch {
-            try {
-                val result = withContext(Dispatchers.Default) {
-                    ComputerizedCheckingEngine.evaluateAnswers(
-                        studentTranscript = snap.reviewedOcrText,
-                        teacherAnswerKey = snap.teacherAnswerKey,
-                        examTitle = snap.examTitle,
-                        className = snap.className,
-                        subjectName = snap.subjectName,
-                        studentName = snap.studentName,
-                        rollNumber = snap.rollNumber,
-                        studentId = snap.studentId,
-                        examId = snap.examId,
-                        language = snap.language,
-                        qrInfo = snap.detectedQr
-                    )
-                }
-                _checkingState.update {
-                    it.copy(
-                        evaluationState = AiTaskState.Success(result),
-                        resultSavedSuccess = false
-                    )
-                }
-            } catch (e: Exception) {
-                Log.e(VM_TAG, "Computerized evaluation error", e)
-                _checkingState.update {
-                    it.copy(evaluationState = AiTaskState.Error("Evaluation error: ${e.localizedMessage}"))
-                }
+        val passPct = snap.passingPercentageText.toDoubleOrNull()?.coerceIn(1.0, 100.0) ?: 40.0
+        try {
+            val result = ComputerizedCheckingEngine.evaluateWithRecognitionRegions(
+                regions = regions,
+                fallbackTranscript = snap.reviewedOcrText,
+                teacherAnswerKey = snap.teacherAnswerKey,
+                examTitle = snap.examTitle,
+                className = snap.className,
+                subjectName = snap.subjectName,
+                studentName = snap.studentName,
+                rollNumber = snap.rollNumber,
+                studentId = snap.studentId,
+                examId = snap.examId,
+                language = snap.language,
+                passingPercentage = passPct,
+                qrInfo = snap.detectedQr
+            )
+            _checkingState.update {
+                it.copy(
+                    evaluationState = AiTaskState.Success(result),
+                    resultSavedSuccess = false
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(VM_TAG, "Computerized evaluation error", e)
+            _checkingState.update {
+                it.copy(evaluationState = AiTaskState.Error("Evaluation error: ${e.localizedMessage}"))
             }
         }
     }
@@ -542,7 +841,8 @@ class AiExamsViewModel : ViewModel() {
             if (q.questionNumber == questionNumber) {
                 q.copy(
                     approvedMarks = newMarks.coerceIn(0.0, q.maxMarks),
-                    isUncertain = false
+                    isUncertain = false,
+                    isTeacherApproved = true
                 )
             } else q
         }
@@ -553,8 +853,9 @@ class AiExamsViewModel : ViewModel() {
 
     fun approveEvaluationResult() {
         val currEval = (_checkingState.value.evaluationState as? AiTaskState.Success)?.data ?: return
+        val approvedQuestions = currEval.questionResults.map { it.copy(isUncertain = false, isTeacherApproved = true) }
         _checkingState.update {
-            it.copy(evaluationState = AiTaskState.Success(currEval.copy(approvedByTeacher = true)))
+            it.copy(evaluationState = AiTaskState.Success(currEval.copy(questionResults = approvedQuestions, approvedByTeacher = true)))
         }
     }
 
@@ -580,6 +881,8 @@ class AiExamsViewModel : ViewModel() {
                         "totalMaxMarks" to result.totalMaxMarks,
                         "totalObtainedMarks" to result.totalApprovedMarks,
                         "percentage" to result.percentage,
+                        "isPassed" to result.isPassed,
+                        "recognitionConfidencePercent" to result.recognitionConfidencePercent,
                         "approvedByTeacher" to result.approvedByTeacher,
                         "timestamp" to System.currentTimeMillis()
                     )
@@ -592,8 +895,6 @@ class AiExamsViewModel : ViewModel() {
             }
         }
     }
-
-    // --- Firebase Diagnostics Self-Test ---
 
     fun runDiagnostics(context: Context) {
         _diagnosticsState.update { it.copy(isRunning = true, errorNote = null) }

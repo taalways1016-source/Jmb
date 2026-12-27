@@ -5,15 +5,15 @@
     "kind": "Directory"
   },
   "applicationId": "com.aistudio.jamiahbadaria.kqmxzt",
-  "variantName": "debug",
+  "variantName": "release",
   "elements": [
     {
       "type": "SINGLE",
       "filters": [],
       "attributes": [],
-      "versionCode": 1,
-      "versionName": "1.0",
-      "outputFile": "app-debug.apk"
+      "versionCode": 27,
+      "versionName": "27",
+      "outputFile": "Jamiah_Muhammadia_Badaria_v27.apk"
     }
   ],
   "elementType": "File",

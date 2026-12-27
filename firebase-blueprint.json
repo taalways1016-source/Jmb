@@ -20,10 +20,12 @@
         "userId": { "type": "string", "description": "Firebase Auth UID" },
         "email": { "type": "string", "description": "Verified Google email" },
         "displayName": { "type": "string", "description": "Display name" },
-        "role": { "type": "string", "enum": ["admin", "student"], "description": "Portal role" },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "teacher", "student"], "description": "Portal role" },
         "studentId": { "type": "string", "description": "Linked student document ID" },
         "rollNumber": { "type": "string", "description": "Linked student roll number" },
         "username": { "type": "string", "description": "Linked student username" },
+        "teacherId": { "type": "string", "description": "Linked teacher document ID" },
+        "assignedClasses": { "type": "array", "description": "Assigned class IDs or names for faculty scoping" },
         "isActive": { "type": "boolean", "description": "Account activation flag" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -94,6 +96,7 @@
       "description": "Institute faculty member profile",
       "type": "object",
       "properties": {
+        "teacherUid": { "type": "string" },
         "name": { "type": "string" },
         "qualification": { "type": "string" },
         "subjectSpecialty": { "type": "string" },
@@ -524,17 +527,189 @@
     },
     "EidSkinRecord": {
       "title": "EidSkinRecord",
-      "description": "Individual Eid skin collection record with name and photograph linked to a portal student",
+      "description": "Individual Eid skin collection record with name, quantity, date, notes and photograph linked to a portal student",
       "type": "object",
       "properties": {
         "portalStudentId": { "type": "string" },
         "studentName": { "type": "string" },
         "skinName": { "type": "string" },
         "photoBase64": { "type": "string" },
+        "quantity": { "type": "number" },
+        "entryDate": { "type": "string" },
+        "notes": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["portalStudentId", "studentName", "skinName", "createdAt", "updatedAt"]
+    },
+    "StudentIdCard": {
+      "title": "StudentIdCard",
+      "description": "Digital CR80 student identity card linked to a unique unpredictable QR verification token",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "studentUid": { "type": "string" },
+        "fullName": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "academicSession": { "type": "string" },
+        "photoBase64": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "qrToken": { "type": "string" },
+        "verificationUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE", "REVOKED"] },
+        "cardType": { "type": "string", "enum": ["GENERATED", "UPLOADED"] },
+        "uploadedCardUrl": { "type": "string" },
+        "uploadedCardStoragePath": { "type": "string" },
+        "uploadedCardFileName": { "type": "string" },
+        "uploadedCardMimeType": { "type": "string" },
+        "uploadedCardSizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentUid", "fullName", "fatherName", "rollNumber", "classId", "className", "academicSession", "qrToken", "verificationUrl", "status", "createdAt", "updatedAt"]
+    },
+    "PublicCardVerification": {
+      "title": "PublicCardVerification",
+      "description": "Minimal non-sensitive public verification record accessible strictly by exact QR token lookup",
+      "type": "object",
+      "properties": {
+        "cardId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "className": { "type": "string" },
+        "academicSession": { "type": "string" },
+        "photoBase64": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE", "REVOKED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cardId", "studentId", "fullName", "rollNumber", "className", "academicSession", "status", "updatedAt"]
+    },
+    "DocumentCategory": {
+      "title": "DocumentCategory",
+      "description": "Custom administrator-defined student document category",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "urduLabel": { "type": "string" },
+        "isBuiltIn": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "createdAt", "updatedAt"]
+    },
+    "StudentDocument": {
+      "title": "StudentDocument",
+      "description": "Private student document metadata with Firebase Storage reference and legacy chunk/inline fallback; backend-locked to admins and explicitly permitted student owners",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "studentUid": { "type": "string" },
+        "studentName": { "type": "string" },
+        "rollNumber": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "academicSession": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "fileName": { "type": "string" },
+        "mimeType": { "type": "string", "enum": ["application/pdf", "image/jpeg", "image/jpg", "image/png", "image/webp", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain"] },
+        "fileSizeBytes": { "type": "number" },
+        "storageMode": { "type": "string", "enum": ["firebase_storage", "inline_base64", "chunked_base64"] },
+        "downloadUrl": { "type": "string" },
+        "storagePath": { "type": "string" },
+        "inlineDataBase64": { "type": "string" },
+        "chunkCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["MISSING", "UPLOADED", "VERIFIED", "REJECTED"] },
+        "notes": { "type": "string" },
+        "rejectionReason": { "type": "string" },
+        "allowStudentAccess": { "type": "boolean" },
+        "uploadedBy": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "versionHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentUid", "studentName", "categoryId", "categoryName", "fileName", "mimeType", "fileSizeBytes", "storageMode", "chunkCount", "status", "allowStudentAccess", "createdAt", "updatedAt"]
+    },
+    "UrduDateSheet": {
+      "title": "UrduDateSheet",
+      "description": "Session-wise Urdu examination date sheet schedule with auto Urdu day names and instructions",
+      "type": "object",
+      "properties": {
+        "jamiahNameUrdu": { "type": "string" },
+        "examType": { "type": "string", "enum": ["ANNUAL", "MIDTERM", "MONTHLY"] },
+        "examTitleUrdu": { "type": "string" },
+        "academicSession": { "type": "string" },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "section": { "type": "string" },
+        "entries": { "type": "array" },
+        "instructionsUrdu": { "type": "string" },
+        "issueDateIso": { "type": "string" },
+        "authorizedSignatureTitle": { "type": "string" },
+        "includePrincipalSignature": { "type": "boolean" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["jamiahNameUrdu", "examType", "examTitleUrdu", "academicSession", "classId", "className", "entries", "createdAt", "updatedAt"]
+    },
+    "ChatDirectoryEntry": {
+      "title": "ChatDirectoryEntry",
+      "description": "Authenticated user display contact for institute messaging",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "teacher", "student"] },
+        "subtitle": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "role", "isActive", "updatedAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Messaging conversation thread between institute members",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "threadType": { "type": "string", "enum": ["DIRECT", "GROUP"] },
+        "participantUids": { "type": "array" },
+        "lastMessageText": { "type": "string" },
+        "lastMessageType": { "type": "string", "enum": ["TEXT", "IMAGE", "PDF", "VIDEO", "DOCUMENT"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "threadType", "participantUids", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Chat message with optional Firebase Cloud Storage media metadata",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["super_admin", "admin", "teacher", "student"] },
+        "participantUids": { "type": "array" },
+        "messageType": { "type": "string", "enum": ["TEXT", "IMAGE", "PDF", "VIDEO", "DOCUMENT"] },
+        "text": { "type": "string" },
+        "fileName": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "fileSizeBytes": { "type": "number" },
+        "storagePath": { "type": "string" },
+        "downloadUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["threadId", "senderUid", "senderName", "senderRole", "participantUids", "messageType", "createdAt"]
     }
   },
   "firestore": {
@@ -636,7 +811,39 @@
     },
     "/eid_skin_records/{recordId}": {
       "schema": { "$ref": "#/entities/EidSkinRecord" },
-      "description": "Individual Eid skin collection records with photographs"
+      "description": "Individual Eid skin collection records with quantity, date, notes and photographs"
+    },
+    "/student_id_cards/{cardId}": {
+      "schema": { "$ref": "#/entities/StudentIdCard" },
+      "description": "Admin and owning-student accessible CR80 digital student ID cards"
+    },
+    "/public_card_verifications/{qrToken}": {
+      "schema": { "$ref": "#/entities/PublicCardVerification" },
+      "description": "Public verification records readable strictly via exact unpredictable QR token lookup"
+    },
+    "/document_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/DocumentCategory" },
+      "description": "Admin-managed custom student document categories"
+    },
+    "/student_documents/{docId}": {
+      "schema": { "$ref": "#/entities/StudentDocument" },
+      "description": "Private student documents isolated per student and never exposed publicly"
+    },
+    "/date_sheets/{sheetId}": {
+      "schema": { "$ref": "#/entities/UrduDateSheet" },
+      "description": "Session-wise Urdu examination date sheets"
+    },
+    "/chat_directory/{userId}": {
+      "schema": { "$ref": "#/entities/ChatDirectoryEntry" },
+      "description": "Authenticated contact directory for institute messaging"
+    },
+    "/chat_threads/{threadId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "WhatsApp-style chat threads between institute users"
+    },
+    "/chat_threads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Immutable chat messages with Firebase Storage media references"
     }
   }
 }

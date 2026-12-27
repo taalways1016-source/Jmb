@@ -46,6 +46,7 @@ private data class PdfCollectionRow(
     val skinName: String,
     val skinPhotoBase64: String,
     val hasSkinRecord: Boolean,
+    val quantity: Int = 1,
 )
 
 object EidSkinPdfReportGenerator {
@@ -105,7 +106,7 @@ object EidSkinPdfReportGenerator {
         val sansBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
 
         val dateStr = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date())
-        val logoBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.logo_jamiah_official)
+        val logoBitmap = ImageUtils.loadOfficialLogoBitmap(context)
         val sigBitmap = BitmapFactory.decodeResource(context.resources, R.drawable.img_principal_signature)
 
         val studentPhotoCache = mutableMapOf<String, Bitmap?>()
@@ -122,12 +123,18 @@ object EidSkinPdfReportGenerator {
         var recordCounter = 1
         var serialCounter = 1
         summary.studentSummaries.forEach { stuSum ->
+            val displayStudentName = stuSum.resolvedUrduName.ifBlank {
+                UrduNameHelper.resolveUrduStudentName(
+                    urduName = "",
+                    englishName = stuSum.student.name
+                )
+            }
             if (stuSum.records.isEmpty()) {
                 allRows += PdfCollectionRow(
                     serialNumber = serialCounter++,
                     recordCode = "—",
                     studentId = stuSum.student.id,
-                    studentName = stuSum.student.name,
+                    studentName = displayStudentName,
                     studentTotalSkins = 0,
                     studentPhotoBase64 = stuSum.resolvedPhotoBase64,
                     skinName = "کوئی کھال درج نہیں (0)",
@@ -137,16 +144,23 @@ object EidSkinPdfReportGenerator {
             } else {
                 stuSum.records.forEach { rec ->
                     val code = String.format(Locale.US, "SK-%03d", recordCounter++)
+                    val qty = rec.effectiveQuantity
+                    val displaySkin = buildString {
+                        append(rec.skinName)
+                        if (qty != 1) append(" (x$qty)")
+                        if (rec.entryDate.isNotBlank()) append(" • ${rec.entryDate}")
+                    }
                     allRows += PdfCollectionRow(
                         serialNumber = serialCounter++,
                         recordCode = code,
                         studentId = stuSum.student.id,
-                        studentName = stuSum.student.name,
+                        studentName = displayStudentName,
                         studentTotalSkins = stuSum.skinCount,
                         studentPhotoBase64 = stuSum.resolvedPhotoBase64,
-                        skinName = rec.skinName,
+                        skinName = displaySkin,
                         skinPhotoBase64 = rec.photoBase64,
-                        hasSkinRecord = true
+                        hasSkinRecord = true,
+                        quantity = qty,
                     )
                 }
             }
@@ -185,7 +199,7 @@ object EidSkinPdfReportGenerator {
                     sansBold = sansBold
                 )
 
-                val pageSkinCount = pageRows.count { it.hasSkinRecord }
+                val pageSkinCount = pageRows.filter { it.hasSkinRecord }.sumOf { it.quantity }
                 val pageStudentCount = pageRows.map { it.studentName }.distinct().size
 
                 drawCollectionTable(
@@ -320,14 +334,14 @@ object EidSkinPdfReportGenerator {
         drawHangingLantern(canvas, pageW - 84f, margin + 5f, 20f)
 
         // Centered Official Jamiah Crest with crisp rounded-corner clipping
-        val crestSize = 66f
+        val crestSize = 60f
         val crestLeft = (pageW - crestSize) / 2f
-        val crestTop = 18f
+        val crestTop = 14f
         val crestBox = RectF(crestLeft, crestTop, crestLeft + crestSize, crestTop + crestSize)
         canvas.drawRoundRect(
             crestBox,
-            16f,
-            16f,
+            15f,
+            15f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paperWhite }
         )
         if (logoBitmap != null) {
@@ -336,15 +350,15 @@ object EidSkinPdfReportGenerator {
                 canvas = canvas,
                 bitmap = logoBitmap,
                 box = innerBox,
-                cornerRadius = 13f,
+                cornerRadius = 12f,
                 borderColor = skyBlueAccent,
                 borderWidth = 1.2f
             )
         } else {
             canvas.drawRoundRect(
                 crestBox,
-                16f,
-                16f,
+                15f,
+                15f,
                 Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = skyBlueAccent
                     style = Paint.Style.STROKE
@@ -356,20 +370,20 @@ object EidSkinPdfReportGenerator {
         drawTextBlock(
             canvas = canvas,
             text = "جامعہ محمدیہ بدریہ",
-            rect = RectF(100f, 84f, pageW - 100f, 118f),
+            rect = RectF(72f, 75f, pageW - 72f, 117f),
             paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = deepNavyBlue
-                textSize = 20f
+                textSize = 27f
                 typeface = nastaliqBold
             }
         )
         canvas.drawText(
             instituteName.ifBlank { "JAMIAH MUHAMMADIA BADARIA" }.uppercase(Locale.US),
             pageW / 2f,
-            127f,
+            128.5f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = primaryBlue
-                textSize = 10.5f
+                textSize = 11.5f
                 typeface = latinBold
                 textAlign = Paint.Align.CENTER
                 letterSpacing = 0.06f
@@ -525,7 +539,7 @@ object EidSkinPdfReportGenerator {
         val right = 573f
         val tableTop = 240f
         val headerH = 26f
-        val rowH = if (showSkinPhotoColumn) 42f else 33f
+        val rowH = if (showSkinPhotoColumn) 44f else 36f
 
         // Column layout adapts cleanly depending on whether any skin photos exist
         val col1R: Float
@@ -536,11 +550,11 @@ object EidSkinPdfReportGenerator {
         val headers: List<Triple<Float, Float, String>>
 
         if (showSkinPhotoColumn) {
-            col1R = left + 70f        // Record ID
-            col2R = col1R + 134f      // Skin Photo
+            col1R = left + 66f        // Record ID
+            col2R = col1R + 116f      // Skin Photo
             col3R = col2R + 120f      // Skin Name
-            col4R = col3R + 58f       // Student Photo
-            col5R = right - 42f       // Student Name (Serial is right - 42..right)
+            col4R = col3R + 68f       // Student Photo (expanded uniform block)
+            col5R = right - 40f       // Student Name (Serial is right - 40..right)
             headers = listOf(
                 Triple(left, col1R, "ریکارڈ نمبر"),
                 Triple(col1R, col2R, "کھال کی تصویر"),
@@ -550,11 +564,11 @@ object EidSkinPdfReportGenerator {
                 Triple(col5R, right, "شمار نمبر"),
             )
         } else {
-            col1R = left + 78f        // Record ID
+            col1R = left + 76f        // Record ID
             col2R = col1R             // Collapsed (no Skin Photo column)
-            col3R = col1R + 186f      // Skin Name
-            col4R = col3R + 60f       // Student Photo
-            col5R = right - 46f       // Student Name (Serial is right - 46..right)
+            col3R = col1R + 180f      // Skin Name
+            col4R = col3R + 72f       // Student Photo (expanded uniform block)
+            col5R = right - 42f       // Student Name (Serial is right - 42..right)
             headers = listOf(
                 Triple(left, col1R, "ریکارڈ نمبر"),
                 Triple(col1R, col3R, "کھال کا نام"),
@@ -669,20 +683,26 @@ object EidSkinPdfReportGenerator {
                 )
             }
 
-            // Student Profile Photo (proportionally fitted with crisp rounded corners)
-            val stuPhotoBox = RectF(col3R + 11f, curY + 3f, col4R - 11f, curY + rowH - 3f)
+            // Student Profile Photo (expanded block with uniform aspect ratio across ALL students)
+            val cellW = col4R - col3R
+            val targetW = (cellW * 0.58f).coerceIn(28f, 36f)
+            val targetH = (targetW * 1.18f).coerceAtMost(rowH - 4f)
+            val cx = (col3R + col4R) / 2f
+            val cy = curY + rowH / 2f
+            val stuPhotoBox = RectF(cx - targetW / 2f, cy - targetH / 2f, cx + targetW / 2f, cy + targetH / 2f)
+
             val cachedStuBmp = studentPhotoCache[row.studentId]
                 ?: if (row.studentPhotoBase64.isNotBlank()) {
-                    ImageUtils.decodeBase64Scaled(row.studentPhotoBase64, maxDim = 180)
+                    ImageUtils.decodeBase64Scaled(row.studentPhotoBase64, maxDim = 200)
                 } else null
             if (cachedStuBmp != null) {
-                drawBitmapProportionallyFitted(
+                drawBitmapUniformCrop(
                     canvas = canvas,
                     bitmap = cachedStuBmp,
                     box = stuPhotoBox,
-                    cornerRadius = 7f,
+                    cornerRadius = 6.5f,
                     borderColor = brightBlue,
-                    borderWidth = 0.8f
+                    borderWidth = 0.9f
                 )
                 if (studentPhotoCache[row.studentId] == null) {
                     cachedStuBmp.recycle()
@@ -766,12 +786,12 @@ object EidSkinPdfReportGenerator {
 
         val tableTop = titleTop + 22f
         val headerH = 24f
-        val rowH = 29f
+        val rowH = 32f
 
-        val col1R = left + 96f
-        val col2R = col1R + 120f
-        val col3R = col2R + 62f
-        val col4R = right - 48f
+        val col1R = left + 92f
+        val col2R = col1R + 116f
+        val col3R = col2R + 68f
+        val col4R = right - 46f
 
         val headerRect = RectF(left, tableTop, right, tableTop + headerH)
         canvas.drawRoundRect(headerRect, 5f, 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = deepNavyBlue })
@@ -814,16 +834,22 @@ object EidSkinPdfReportGenerator {
             val sourceLabel = if (stuSum.student.isRegisteredSource) "رجسٹرڈ (Registered)" else "دستی شامل (Manual)"
             drawTextBlock(canvas, sourceLabel, RectF(col1R + 3f, curY, col2R - 3f, curY + rowH), cellRegPaint)
 
-            val photoBox = RectF(col2R + 15f, curY + 2.5f, col3R - 15f, curY + rowH - 2.5f)
+            val cellW = col3R - col2R
+            val targetW = (cellW * 0.52f).coerceIn(24f, 32f)
+            val targetH = (targetW * 1.18f).coerceAtMost(rowH - 4f)
+            val cx = (col2R + col3R) / 2f
+            val cy = curY + rowH / 2f
+            val photoBox = RectF(cx - targetW / 2f, cy - targetH / 2f, cx + targetW / 2f, cy + targetH / 2f)
+
             val bmp = studentPhotoCache[stuSum.student.id]
             if (bmp != null) {
-                drawBitmapProportionallyFitted(
+                drawBitmapUniformCrop(
                     canvas = canvas,
                     bitmap = bmp,
                     box = photoBox,
                     cornerRadius = 6f,
                     borderColor = brightBlue,
-                    borderWidth = 0.8f
+                    borderWidth = 0.85f
                 )
             } else {
                 drawStudentInitialsThumb(canvas, photoBox, stuSum.student.name)
@@ -1154,17 +1180,61 @@ object EidSkinPdfReportGenerator {
         return out
     }
 
+    internal fun drawBitmapUniformCrop(
+        canvas: Canvas,
+        bitmap: Bitmap,
+        box: RectF,
+        cornerRadius: Float,
+        borderColor: Int = brightBlue,
+        borderWidth: Float = 0.8f,
+    ) {
+        if (bitmap.width <= 0 || bitmap.height <= 0 || box.width() <= 0f || box.height() <= 0f) return
+        val boxAspect = box.width() / box.height()
+        val bmpAspect = bitmap.width.toFloat() / bitmap.height.toFloat()
+        val srcRect = if (bmpAspect > boxAspect) {
+            val srcW = (bitmap.height * boxAspect).toInt().coerceIn(1, bitmap.width)
+            val left = (bitmap.width - srcW) / 2
+            Rect(left, 0, left + srcW, bitmap.height)
+        } else {
+            val srcH = (bitmap.width / boxAspect).toInt().coerceIn(1, bitmap.height)
+            val top = (bitmap.height - srcH) / 2
+            Rect(0, top, bitmap.width, top + srcH)
+        }
+        val cropped = Bitmap.createBitmap(bitmap, srcRect.left, srcRect.top, srcRect.width(), srcRect.height())
+        val rounded = createRoundedBitmap(cropped, cornerRadius)
+        if (cropped !== bitmap) {
+            cropped.recycle()
+        }
+        try {
+            canvas.drawBitmap(
+                rounded,
+                Rect(0, 0, rounded.width, rounded.height),
+                box,
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            )
+        } finally {
+            rounded.recycle()
+        }
+
+        if (borderWidth > 0f) {
+            canvas.drawRoundRect(
+                box,
+                cornerRadius,
+                cornerRadius,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = borderColor
+                    style = Paint.Style.STROKE
+                    strokeWidth = borderWidth
+                }
+            )
+        }
+    }
+
     private fun drawStudentInitialsThumb(canvas: Canvas, box: RectF, name: String) {
-        val size = minOf(box.width(), box.height())
-        val cx = box.centerX()
-        val cy = box.centerY()
-        val left = cx - size / 2f
-        val top = cy - size / 2f
-        val rect = RectF(left, top, left + size, top + size)
-        val radius = (size * 0.25f).coerceAtLeast(5f)
-        canvas.drawRoundRect(rect, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = royalBlue })
+        val radius = (minOf(box.width(), box.height()) * 0.22f).coerceAtLeast(4f)
+        canvas.drawRoundRect(box, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = royalBlue })
         canvas.drawRoundRect(
-            rect,
+            box,
             radius,
             radius,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1181,11 +1251,11 @@ object EidSkinPdfReportGenerator {
             .ifBlank { "J" }
         canvas.drawText(
             initials,
-            cx,
-            cy + 3f,
+            box.centerX(),
+            box.centerY() + 3f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 8f
+                textSize = 8.5f
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
@@ -1213,18 +1283,11 @@ object EidSkinPdfReportGenerator {
         canvas.restore()
     }
 
-    private fun loadUrduNastaliqBold(context: Context): Typeface {
-        val base = runCatching {
-            ResourcesCompat.getFont(context, R.font.noto_nastaliq_urdu)
-        }.getOrNull() ?: Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        return Typeface.create(base, Typeface.BOLD)
-    }
+    private fun loadUrduNastaliqBold(context: Context): Typeface =
+        UrduDateSheetFontProvider.getUrduBoldTypeface(context)
 
-    private fun loadNaskhRegular(context: Context): Typeface {
-        return runCatching {
-            ResourcesCompat.getFont(context, R.font.noto_naskh_arabic)
-        }.getOrNull() ?: Typeface.create(Typeface.SERIF, Typeface.NORMAL)
-    }
+    private fun loadNaskhRegular(context: Context): Typeface =
+        UrduDateSheetFontProvider.getUrduTypeface(context)
 
     /**
      * Writes the PDF strictly ONCE to storage (MediaStore Downloads/JamiahBadaria on API Q+,

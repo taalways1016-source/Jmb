@@ -14,11 +14,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.example.util.UrduDateSheetFontProvider
 
 private val DarkColorScheme = darkColorScheme(
     primary = SkyBlue,
@@ -105,6 +108,10 @@ data class InstituteSemanticColors(
     val border: Color,
     val divider: Color,
     val mutedText: Color,
+    val cyanAccent: Color,
+    val cyanTint: Color,
+    val cyanBorder: Color,
+    val cyanOnTint: Color,
 )
 
 private val LightSemanticColors = InstituteSemanticColors(
@@ -127,6 +134,10 @@ private val LightSemanticColors = InstituteSemanticColors(
     border = LightBorder,
     divider = LightDivider,
     mutedText = LightMutedText,
+    cyanAccent = BrandCyan,
+    cyanTint = BrandCyanLightTint,
+    cyanBorder = BrandCyanBorderLight,
+    cyanOnTint = BrandCyanDeep,
 )
 
 private val DarkSemanticColors = InstituteSemanticColors(
@@ -149,6 +160,10 @@ private val DarkSemanticColors = InstituteSemanticColors(
     border = DarkBorder,
     divider = DarkDivider,
     mutedText = DarkMutedText,
+    cyanAccent = BrandCyanBright,
+    cyanTint = BrandCyanDarkTint,
+    cyanBorder = BrandCyanBorderDark,
+    cyanOnTint = BrandCyanLightTint,
 )
 
 val LocalInstituteSemanticColors = staticCompositionLocalOf { LightSemanticColors }
@@ -226,6 +241,11 @@ fun JamiahTheme(
     themeController: ThemeController = ThemeController(isDarkTheme = darkTheme),
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    remember(context) {
+        UrduDateSheetFontProvider.ensureInitialized(context)
+        true
+    }
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
     val semanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
 

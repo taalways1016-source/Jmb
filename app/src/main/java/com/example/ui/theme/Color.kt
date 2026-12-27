@@ -15,6 +15,16 @@ val SkyBlue = Color(0xFF60A5FA)
 val PaleBlue = Color(0xFFEAF3FF)
 val SoftBlue = Color(0xFFF5F8FC)
 
+// Brand Cyan & Light Cyan Accents (Document Vault & Admin Dashboard)
+val BrandCyan = Color(0xFF0097B2)
+val BrandCyanDeep = Color(0xFF0E7490)
+val BrandCyanBright = Color(0xFF22D3EE)
+val BrandCyanLightTint = Color(0xFFE0F7FA)
+val BrandCyanSoftTint = Color(0xFFF0FDFA)
+val BrandCyanBorderLight = Color(0xFFA5F3FC)
+val BrandCyanDarkTint = Color(0xFF0E3746)
+val BrandCyanBorderDark = Color(0xFF155E75)
+
 // Light Mode Neutrals
 val PureWhite = Color(0xFFFFFFFF)
 val LightBackground = Color(0xFFF5F8FC)

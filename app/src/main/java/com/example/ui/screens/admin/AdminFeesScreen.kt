@@ -22,14 +22,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PendingActions
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
@@ -76,7 +81,9 @@ import com.example.ui.components.LoadingCard
 import com.example.ui.components.OutlineBlueButton
 import com.example.ui.components.PrimaryBlueButton
 import com.example.ui.components.SectionCard
+import com.example.ui.components.StatMetricCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.UniversalDeleteIconButton
 import com.example.ui.components.formatAmount
 import com.example.ui.theme.BlueSemantic
 import com.example.ui.theme.PrimaryBlue
@@ -147,7 +154,7 @@ fun AdminFeesScreen(
                 FloatingActionButton(
                     onClick = { showCreateDialog = true },
                     modifier = Modifier.testTag("add_fee_fab"),
-                    containerColor = RoyalBlue,
+                    containerColor = BlueSemantic.cyanAccent,
                     contentColor = PureWhite
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "Create individual fee voucher")
@@ -213,6 +220,103 @@ fun AdminFeesScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 item(key = "fees_tabs_0") { tabHeader() }
+
+                                item(key = "fees_kpi_summary") {
+                                    val totalBilled = remember(fees) { fees.sumOf { it.totalAmount } }
+                                    val totalPaid = remember(fees) { fees.sumOf { it.paidAmount } }
+                                    val totalPending = remember(fees) { fees.sumOf { it.pendingAmount } }
+                                    val paidCount = remember(fees) { fees.count { it.status == "Paid" } }
+                                    val overdueCount = remember(fees, todayIso) { fees.count { FeeVoucherHelper.isOverdue(it, todayIso) } }
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            StatMetricCard(
+                                                title = "Collected",
+                                                value = formatAmount(totalPaid),
+                                                subtitle = "$paidCount paid vouchers",
+                                                icon = Icons.Default.CheckCircle,
+                                                accentColor = StatusPresent,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            StatMetricCard(
+                                                title = "Pending",
+                                                value = formatAmount(totalPending),
+                                                subtitle = "$overdueCount overdue",
+                                                icon = Icons.Default.PendingActions,
+                                                accentColor = if (totalPending > 0.0) StatusAbsent else BlueSemantic.cyanAccent,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            StatMetricCard(
+                                                title = "Total Billed",
+                                                value = formatAmount(totalBilled),
+                                                subtitle = "${fees.size} total vouchers",
+                                                icon = Icons.Default.AccountBalanceWallet,
+                                                accentColor = BlueSemantic.cyanAccent,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            StatMetricCard(
+                                                title = "Verifications",
+                                                value = pendingVerificationCount.toString(),
+                                                subtitle = "EasyPaisa pending",
+                                                icon = Icons.Default.VerifiedUser,
+                                                accentColor = if (pendingVerificationCount > 0) StatusWarning else BlueSemantic.cyanAccent,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        val followUpSummary = remember(fees, todayIso) {
+                                            com.example.data.model.SmartAutomationEngine.computeFeeFollowUpItems(fees, todayIso)
+                                        }
+                                        if (followUpSummary.isNotEmpty()) {
+                                            val overdueItems = followUpSummary.count { it.isOverdue }
+                                            val dueSoonItems = followUpSummary.count { !it.isOverdue }
+                                            val totalFollowUpBalance = followUpSummary.sumOf { it.outstandingBalance }
+                                            SectionCard(
+                                                modifier = Modifier.testTag("fees_followup_dashboard_card")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            "Fee Follow-Up Dashboard",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                        Text(
+                                                            "$overdueItems overdue • $dueSoonItems upcoming • Balance Rs. ${totalFollowUpBalance.toInt()} (auto-stops at Rs. 0)",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Button(
+                                                        onClick = { viewModel.runSmartAutomationChecksNow(context) },
+                                                        modifier = Modifier.testTag("fees_send_due_reminders_btn")
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.NotificationsActive,
+                                                            contentDescription = "Send fee due reminders"
+                                                        )
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text("Remind")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
 
                                 item(key = "fees_search_filters") {
                                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -387,13 +491,10 @@ fun AdminFeesScreen(
                                                             }
                                                         }
                                                     )
-                                                    IconButton(onClick = { deleteTarget = fee }) {
-                                                        Icon(
-                                                            Icons.Default.Delete,
-                                                            contentDescription = "Delete fee",
-                                                            tint = MaterialTheme.colorScheme.error
-                                                        )
-                                                    }
+                                                    UniversalDeleteIconButton(
+                                                        onClick = { deleteTarget = fee },
+                                                        testTag = "delete_fee_btn_${fee.id}"
+                                                    )
                                                 }
                                             }
                                         }

@@ -8,11 +8,15 @@ import com.example.data.model.Examination
 import com.example.data.model.FeeRecord
 import com.example.data.model.InstituteSettings
 import com.example.data.model.Student
+import com.example.data.model.StudentDocument
+import com.example.data.model.StudentDocumentDefaults
 import com.example.data.model.SubjectMark
+import com.example.util.StudentDocumentFileHelper
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -269,6 +273,166 @@ class InstituteRepositoryRuleTest : FirestoreEmulatorTestBase() {
         assertNotNull(pubResult)
         assertEquals("Bilal Ahmed", pubResult?.studentName)
         assertNull(studentRepo.searchPublicResult(examId, "NON_EXISTENT_999").getOrThrow())
+    }
+
+    @Test
+    fun jmbDocumentVault_uploadRetrieveRefreshCrossDeviceAndDelete_usesJmbNativeStorage() = runBlocking {
+        val adminUid = signInTestUser(ADMIN_EMAIL, verifyEmail = true)
+        val adminRepo = InstituteRepository(firestore)
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            assertTrue(adminRepo.isCurrentUserAdmin(adminUid, ADMIN_EMAIL, "Principal"))
+            adminRepo.ensureAdminPortalInitialized(adminUid, ADMIN_EMAIL, "Principal")
+        }
+
+        val unique = UUID.randomUUID().toString().take(6)
+        val studentEmail = "vault.student.$unique@test.com"
+        val studentUid = signInTestUser(studentEmail, verifyEmail = true)
+
+        // Switch back to Admin and create student record linked to studentUid
+        signInTestUser(ADMIN_EMAIL, verifyEmail = true)
+        val studentId = withTimeout(DEFAULT_TIMEOUT_MS) {
+            adminRepo.saveStudent(
+                student = Student(
+                    name = "Tariq Aziz",
+                    fatherName = "Azizur Rehman",
+                    rollNumber = "JMB-V-$unique",
+                    username = "tariqv$unique".lowercase(),
+                    studentUid = studentUid,
+                    classId = "cls_v",
+                    className = "Hifz A",
+                    isActive = true,
+                ),
+                accessCode = "vault123",
+            ).getOrThrow()
+        }
+        val studentObj = Student(
+            id = studentId,
+            studentUid = studentUid,
+            name = "Tariq Aziz",
+            fatherName = "Azizur Rehman",
+            rollNumber = "JMB-V-$unique",
+            classId = "cls_v",
+            className = "Hifz A",
+        )
+
+        val admissionCat = StudentDocumentDefaults.BUILT_IN_CATEGORIES.first { it.id == "admission_form" }
+        val bformCat = StudentDocumentDefaults.BUILT_IN_CATEGORIES.first { it.id == "student_b_form" }
+        val photoCat = StudentDocumentDefaults.BUILT_IN_CATEGORIES.first { it.id == "student_photograph" }
+
+        // 1. Upload Admission Form PDF (inline_base64)
+        val admissionBytes = "%PDF-1.4\n% Admission Form for $studentId\n".toByteArray()
+        val admissionPrep = StudentDocumentFileHelper.prepareUploadFromBytes(
+            fileName = "admission_form_$unique.pdf",
+            mimeType = "application/pdf",
+            rawBytes = admissionBytes,
+        ).getOrThrow()
+        val admissionProgressPhases = mutableListOf<String>()
+        val admissionDocId = withTimeout(DEFAULT_TIMEOUT_MS) {
+            adminRepo.uploadOrReplaceStudentDocument(
+                student = studentObj,
+                category = admissionCat,
+                academicSession = "2026-2027",
+                prepared = admissionPrep,
+                notes = "Admission Form verified",
+                allowStudentAccess = true,
+                onProgress = { _, _, phase -> admissionProgressPhases.add(phase) },
+            ).getOrThrow()
+        }
+        assertTrue(admissionDocId.isNotBlank())
+        assertTrue(admissionProgressPhases.any { it.contains("Verified", ignoreCase = true) })
+
+        // 2. Upload Student B-Form PDF (~380 KB -> chunked_base64 in chunks/ subcollection)
+        val bformBytes = "%PDF-1.4\n".toByteArray() + ByteArray(380_000) { i -> ((i * 19 + 3) and 0x7F).toByte() }
+        val bformPrep = StudentDocumentFileHelper.prepareUploadFromBytes(
+            fileName = "student_b_form_$unique.pdf",
+            mimeType = "application/pdf",
+            rawBytes = bformBytes,
+        ).getOrThrow()
+        val bformDocId = withTimeout(DEFAULT_TIMEOUT_MS) {
+            adminRepo.uploadOrReplaceStudentDocument(
+                student = studentObj,
+                category = bformCat,
+                academicSession = "2026-2027",
+                prepared = bformPrep,
+                notes = "NADRA B-Form",
+                allowStudentAccess = true,
+            ).getOrThrow()
+        }
+
+        // 3. Upload Student Image (JPEG)
+        val jpegBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()) + ByteArray(4096) { 0x2A }
+        val photoPrep = StudentDocumentFileHelper.prepareUploadFromBytes(
+            fileName = "photo_$unique.jpg",
+            mimeType = "image/jpeg",
+            rawBytes = jpegBytes,
+        ).getOrThrow()
+        val photoDocId = withTimeout(DEFAULT_TIMEOUT_MS) {
+            adminRepo.uploadOrReplaceStudentDocument(
+                student = studentObj,
+                category = photoCat,
+                academicSession = "2026-2027",
+                prepared = photoPrep,
+                notes = "Passport photo",
+                allowStudentAccess = false,
+            ).getOrThrow()
+        }
+
+        // 4. Refresh / open from a brand-new Repository instance & verify JMB Native Storage metadata & exact byte retrieval
+        val refreshedAdminRepo = InstituteRepository(firestore)
+        val allDocs = withTimeout(FLOW_TIMEOUT_MS) {
+            refreshedAdminRepo.observeAllStudentDocuments().first { list ->
+                list.any { it.id == admissionDocId } &&
+                    list.any { it.id == bformDocId } &&
+                    list.any { it.id == photoDocId }
+            }
+        }
+        val admDoc = allDocs.first { it.id == admissionDocId }
+        val bfDoc = allDocs.first { it.id == bformDocId }
+        val phDoc = allDocs.first { it.id == photoDocId }
+
+        assertEquals(StudentDocument.STORAGE_INLINE, admDoc.storageMode)
+        assertEquals(StudentDocument.STORAGE_CHUNKED, bfDoc.storageMode)
+        assertTrue(bfDoc.chunkCount >= 2)
+        assertTrue(admDoc.isJmbVaultBacked && !admDoc.isCloudStorageBacked)
+        assertTrue(bfDoc.isJmbVaultBacked && !bfDoc.isCloudStorageBacked)
+        assertTrue(phDoc.isJmbVaultBacked && !phDoc.isCloudStorageBacked)
+        assertTrue(admDoc.storagePath.startsWith("jmb_vault/student_documents/$studentId/"))
+        assertTrue(bfDoc.downloadUrl.startsWith("jmb://vault/"))
+
+        val downloadedAdm = withTimeout(DEFAULT_TIMEOUT_MS) {
+            refreshedAdminRepo.loadStudentDocumentBytes(admDoc).getOrThrow()
+        }
+        val downloadedBf = withTimeout(DEFAULT_TIMEOUT_MS) {
+            refreshedAdminRepo.loadStudentDocumentBytes(bfDoc).getOrThrow()
+        }
+        val downloadedPh = withTimeout(DEFAULT_TIMEOUT_MS) {
+            refreshedAdminRepo.loadStudentDocumentBytes(phDoc).getOrThrow()
+        }
+        assertArrayEquals(admissionBytes, downloadedAdm)
+        assertArrayEquals(bformBytes, downloadedBf)
+        assertArrayEquals(jpegBytes, downloadedPh)
+
+        // 5. Verify cross-device Student Portal retrieval (student sees allowStudentAccess=true docs & loads bytes from JMB Storage)
+        signInTestUser(studentEmail, verifyEmail = true)
+        val studentDeviceRepo = InstituteRepository(firestore)
+        val visibleStudentDocs: List<StudentDocument> = withTimeout(FLOW_TIMEOUT_MS) {
+            studentDeviceRepo.observeStudentOwnDocuments(studentUid, studentId).first { docs -> docs.size >= 2 }
+        }
+        assertTrue(visibleStudentDocs.any { it.id == admissionDocId })
+        assertTrue(visibleStudentDocs.any { it.id == bformDocId })
+        assertFalse("Private document must remain hidden from student", visibleStudentDocs.any { it.id == photoDocId })
+
+        val studentDownloadedBf = withTimeout(DEFAULT_TIMEOUT_MS) {
+            studentDeviceRepo.loadStudentDocumentBytes(visibleStudentDocs.first { it.id == bformDocId }).getOrThrow()
+        }
+        assertArrayEquals(bformBytes, studentDownloadedBf)
+
+        // 6. Verify admin delete removes metadata + chunked subcollection cleanly
+        signInTestUser(ADMIN_EMAIL, verifyEmail = true)
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            adminRepo.deleteStudentDocument(bfDoc).getOrThrow()
+        }
+        assertTrue(refreshedAdminRepo.loadStudentDocumentBytes(bfDoc).isFailure)
     }
 
     private companion object {

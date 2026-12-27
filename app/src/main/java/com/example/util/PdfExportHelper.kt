@@ -450,15 +450,11 @@ object PdfExportHelper {
         }
     }
 
-    private fun loadUrduTypeface(context: Context): Typeface {
-        return runCatching {
-            ResourcesCompat.getFont(context, R.font.noto_nastaliq_urdu)
-        }.getOrNull() ?: Typeface.create(Typeface.SERIF, Typeface.NORMAL)
-    }
+    private fun loadUrduTypeface(context: Context): Typeface =
+        UrduDateSheetFontProvider.getUrduTypeface(context)
 
-    private fun loadUrduBoldTypeface(context: Context): Typeface {
-        return Typeface.create(loadUrduTypeface(context), Typeface.BOLD)
-    }
+    private fun loadUrduBoldTypeface(context: Context): Typeface =
+        UrduDateSheetFontProvider.getUrduBoldTypeface(context)
 
     private fun drawUrduCenteredText(
         canvas: Canvas,
@@ -865,7 +861,7 @@ object PdfExportHelper {
     private fun drawLogoInHeader(context: Context, canvas: Canvas, left: Float, top: Float, size: Float) {
         val whiteBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         canvas.drawRoundRect(RectF(left, top, left + size, top + size), 12f, 12f, whiteBg)
-        val bitmap = BitmapFactory.decodeResource(context.resources, R.drawable.logo_jamiah_official) ?: return
+        val bitmap = ImageUtils.loadOfficialLogoBitmap(context) ?: return
         val pad = 4f
         val box = RectF(left + pad, top + pad, left + size - pad, top + size - pad)
         EidSkinPdfReportGenerator.drawBitmapProportionallyFitted(
@@ -876,7 +872,6 @@ object PdfExportHelper {
             borderColor = Color.rgb(191, 219, 254),
             borderWidth = 0.8f
         )
-        bitmap.recycle()
     }
 
     private fun drawFeeVoucherPage(
@@ -924,24 +919,24 @@ object PdfExportHelper {
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 18.5f
+            textSize = 23f
             typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
         canvas.drawText(
             instituteName.ifBlank { "Jamiah Muhammadia Badaria" }.uppercase(Locale.getDefault()),
             336f,
-            66f,
+            69f,
             titlePaint
         )
 
         val subTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(219, 234, 254)
-            textSize = 12.5f
+            textSize = 13.5f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
-        canvas.drawText("OFFICIAL STUDENT FEE VOUCHER", 336f, 92f, subTitlePaint)
+        canvas.drawText("OFFICIAL STUDENT FEE VOUCHER", 336f, 96f, subTitlePaint)
         canvas.drawLine(24f, 126f, 571f, 126f, Paint().apply { color = gold; strokeWidth = 3f })
 
         // Voucher Number & Status Badge Strip
@@ -958,12 +953,12 @@ object PdfExportHelper {
 
         val boldInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = darkInk
-            textSize = 12.5f
+            textSize = 13.2f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = mutedInk
-            textSize = 10.5f
+            textSize = 11.2f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
 
@@ -1008,10 +1003,16 @@ object PdfExportHelper {
             "Payment Date" to fee.paymentDate.ifBlank { "Not Paid Yet" },
         )
 
+        val urduBoldInk = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = darkInk
+            textSize = 13f
+            typeface = loadUrduBoldTypeface(context)
+        }
         var y = 230f
         rows.forEachIndexed { idx, (k, v) ->
             canvas.drawText(k.uppercase(Locale.getDefault()), 58f, y, labelPaint)
-            canvas.drawText(v, 252f, y, boldInk)
+            val valuePaint = if (UrduDateSheetFontProvider.containsUrdu(v)) urduBoldInk else boldInk
+            canvas.drawText(v, 252f, y, valuePaint)
             if (idx < rows.lastIndex) {
                 canvas.drawLine(56f, y + 7f, 539f, y + 7f, linePaint)
             }

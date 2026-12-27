@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="pdf_cache" path="pdfs/" />
+    <cache-path name="camera_cache" path="camera/" />
+    <cache-path name="scanner_cache" path="scanner/" />
+    <cache-path name="documents_cache" path="documents/" />
+    <cache-path name="datesheets_cache" path="datesheets/" />
+    <cache-path name="monthlyreports_cache" path="monthlyreports/" />
+    <cache-path name="backups_cache" path="backups/" />
     <files-path name="pdf_files" path="pdfs/" />
+    <files-path name="received_media" path="jmb_received_media/" />
 </paths>

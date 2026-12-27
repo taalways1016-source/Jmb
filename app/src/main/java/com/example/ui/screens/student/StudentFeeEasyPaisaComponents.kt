@@ -249,8 +249,13 @@ fun StudentFeesAndEasyPaisaTab(
                 if (filteredFees.isEmpty()) {
                     item(key = "student_fees_empty") {
                         EmptyStateCard(
-                            title = "No Matching Fee Vouchers",
-                            subtitle = "Fee vouchers assigned by the administration appear here in real time."
+                            title = if (fees.isEmpty()) "No fee vouchers issued yet." else "No Matching Fee Vouchers",
+                            subtitle = if (fees.isEmpty()) {
+                                "Your profile, attendance, results, and ID card work normally even with no fee vouchers issued."
+                            } else {
+                                "Try selecting a different filter chip above."
+                            },
+                            modifier = Modifier.testTag("student_no_vouchers_empty")
                         )
                     }
                 } else {

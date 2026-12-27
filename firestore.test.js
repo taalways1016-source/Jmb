@@ -920,6 +920,1278 @@ test("Eid Skin Collection Portal: strictly admin-only, schema-validated, and iso
   await assertSucceeds(adminDb.collection("eid_skin_students").doc("man_1").delete());
 });
 
+test("Eid Skin quantity/notes validation: optional positive quantity allowed, negative rejected", async () => {
+  const adminDb = adminCtx().firestore();
+  const now = new Date();
+  await assertSucceeds(
+    adminDb.collection("eid_skin_records").doc("skin_qty_ok").set({
+      portalStudentId: "reg_stu_1",
+      studentName: "محمد احمد",
+      skinName: "بکری کی کھال",
+      quantity: 5,
+      entryDate: "2026-06-17",
+      notes: "Collected near Masjid",
+      photoBase64: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    adminDb.collection("eid_skin_records").doc("skin_qty_neg").set({
+      portalStudentId: "reg_stu_1",
+      studentName: "محمد احمد",
+      skinName: "بکری کی کھال",
+      quantity: -1,
+      photoBase64: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
 
+test("Student ID Cards & Public Verification: admin manages cards, student reads own card, public gets by token only with no listing", async () => {
+  const adminDb = adminCtx().firestore();
+  const aliceDb = aliceCtx().firestore();
+  const bobDb = bobCtx().firestore();
+  const publicDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date();
+  const token = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+
+  await assertSucceeds(
+    adminDb.collection("student_id_cards").doc("card_2026_2027_stu_alice").set({
+      studentId: "stu_alice",
+      studentUid: ALICE_UID,
+      fullName: "Alice Khan",
+      fatherName: "Tariq Khan",
+      rollNumber: "JMB-101",
+      classId: "cls_1",
+      className: "Hifz A",
+      academicSession: "2026-2027",
+      photoBase64: "",
+      photoUrl: "",
+      qrToken: token,
+      verificationUrl: `https://jamiahmuhammadiahbadaria.ai.studio/verify/${token}`,
+      status: "ACTIVE",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Student isolation on ID cards
+  await assertSucceeds(aliceDb.collection("student_id_cards").doc("card_2026_2027_stu_alice").get());
+  await assertSucceeds(aliceDb.collection("student_id_cards").where("studentUid", "==", ALICE_UID).get());
+  await assertFails(bobDb.collection("student_id_cards").doc("card_2026_2027_stu_alice").get());
+  await assertFails(publicDb.collection("student_id_cards").doc("card_2026_2027_stu_alice").get());
+  await assertFails(
+    aliceDb.collection("student_id_cards").doc("card_2026_2027_stu_alice").update({
+      status: "REVOKED",
+      updatedAt: new Date(),
+    })
+  );
+
+  // Public verification doc: get by exact token allowed, list DENIED, non-admin write DENIED
+  await assertSucceeds(
+    adminDb.collection("public_card_verifications").doc(token).set({
+      cardId: "card_2026_2027_stu_alice",
+      studentId: "stu_alice",
+      fullName: "Alice Khan",
+      rollNumber: "JMB-101",
+      className: "Hifz A",
+      academicSession: "2026-2027",
+      photoBase64: "",
+      photoUrl: "",
+      status: "ACTIVE",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(publicDb.collection("public_card_verifications").doc(token).get());
+  await assertFails(publicDb.collection("public_card_verifications").get());
+  await assertFails(aliceDb.collection("public_card_verifications").get());
+  await assertFails(
+    aliceDb.collection("public_card_verifications").doc(token).update({
+      status: "REVOKED",
+      updatedAt: new Date(),
+    })
+  );
+  await assertSucceeds(adminDb.collection("public_card_verifications").doc(token).delete());
+});
+
+test("Student Document Management: strictly private, admin CRUD, student read gated on allowStudentAccess including chunks", async () => {
+  const adminDb = adminCtx().firestore();
+  const aliceDb = aliceCtx().firestore();
+  const bobDb = bobCtx().firestore();
+  const publicDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date();
+
+  // Document categories & checklist settings
+  await assertSucceeds(
+    adminDb.collection("document_categories").doc("custom_medical").set({
+      name: "Medical Certificate",
+      urduLabel: "میڈیکل سرٹیفکیٹ",
+      isBuiltIn: false,
+      sortOrder: 20,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("document_categories").doc("custom_medical").get());
+  await assertFails(publicDb.collection("document_categories").doc("custom_medical").get());
+  await assertFails(
+    aliceDb.collection("document_categories").doc("custom_hack").set({
+      name: "Hack",
+      urduLabel: "",
+      isBuiltIn: false,
+      sortOrder: 99,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("institute_settings").doc("documents").set({
+      mandatoryCategoryIds: ["admission_form", "student_b_form", "father_cnic"],
+      updatedBy: ADMIN_EMAIL,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("institute_settings").doc("documents").set({
+      mandatoryCategoryIds: [],
+      updatedBy: ALICE_EMAIL,
+      updatedAt: now,
+    })
+  );
+
+  // Private document (allowStudentAccess = false)
+  await assertSucceeds(
+    adminDb.collection("student_documents").doc("doc_alice_private").set({
+      studentId: "stu_alice",
+      studentUid: ALICE_UID,
+      studentName: "Alice Khan",
+      rollNumber: "JMB-101",
+      classId: "cls_1",
+      className: "Hifz A",
+      academicSession: "2026-2027",
+      categoryId: "student_b_form",
+      categoryName: "Student B-Form",
+      fileName: "bform.pdf",
+      mimeType: "application/pdf",
+      fileSizeBytes: 12000,
+      storageMode: "chunked_base64",
+      inlineDataBase64: "",
+      chunkCount: 1,
+      status: "VERIFIED",
+      notes: "Internal copy",
+      rejectionReason: "",
+      allowStudentAccess: false,
+      uploadedBy: ADMIN_EMAIL,
+      reviewedBy: ADMIN_EMAIL,
+      reviewedAt: now,
+      versionHistory: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("student_documents").doc("doc_alice_private").collection("chunks").doc("chunk_0").set({
+      index: 0,
+      data: "JVBERi0xLjQK",
+      updatedAt: now,
+    })
+  );
+
+  // Private document & chunks MUST be blocked for student, other student, and public
+  await assertFails(aliceDb.collection("student_documents").doc("doc_alice_private").get());
+  await assertFails(aliceDb.collection("student_documents").doc("doc_alice_private").collection("chunks").doc("chunk_0").get());
+  await assertFails(bobDb.collection("student_documents").doc("doc_alice_private").get());
+  await assertFails(publicDb.collection("student_documents").doc("doc_alice_private").get());
+  await assertFails(aliceDb.collection("student_documents").get());
+
+  // Shared document (allowStudentAccess = true)
+  await assertSucceeds(
+    adminDb.collection("student_documents").doc("doc_alice_shared").set({
+      studentId: "stu_alice",
+      studentUid: ALICE_UID,
+      studentName: "Alice Khan",
+      rollNumber: "JMB-101",
+      classId: "cls_1",
+      className: "Hifz A",
+      academicSession: "2026-2027",
+      categoryId: "admission_form",
+      categoryName: "Admission Form",
+      fileName: "admission.jpg",
+      mimeType: "image/jpeg",
+      fileSizeBytes: 8500,
+      storageMode: "chunked_base64",
+      inlineDataBase64: "",
+      chunkCount: 1,
+      status: "VERIFIED",
+      notes: "Shared with student",
+      rejectionReason: "",
+      allowStudentAccess: true,
+      uploadedBy: ADMIN_EMAIL,
+      reviewedBy: ADMIN_EMAIL,
+      reviewedAt: now,
+      versionHistory: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("student_documents").doc("doc_alice_shared").collection("chunks").doc("chunk_0").set({
+      index: 0,
+      data: "/9j/4AAQSkZJRg==",
+      updatedAt: now,
+    })
+  );
+
+  // Owning student CAN read explicitly permitted doc & list chunks; Bob & public CANNOT
+  await assertSucceeds(aliceDb.collection("student_documents").doc("doc_alice_shared").get());
+  await assertSucceeds(
+    aliceDb.collection("student_documents")
+      .where("studentUid", "==", ALICE_UID)
+      .where("allowStudentAccess", "==", true)
+      .get()
+  );
+  await assertSucceeds(aliceDb.collection("student_documents").doc("doc_alice_shared").collection("chunks").doc("chunk_0").get());
+  await assertSucceeds(aliceDb.collection("student_documents").doc("doc_alice_shared").collection("chunks").get());
+  await assertFails(aliceDb.collection("student_documents").doc("doc_alice_private").collection("chunks").get());
+  await assertFails(bobDb.collection("student_documents").doc("doc_alice_shared").get());
+  await assertFails(bobDb.collection("student_documents").doc("doc_alice_shared").collection("chunks").doc("chunk_0").get());
+  await assertFails(bobDb.collection("student_documents").doc("doc_alice_shared").collection("chunks").get());
+  await assertFails(publicDb.collection("student_documents").doc("doc_alice_shared").get());
+  await assertFails(
+    aliceDb.collection("student_documents").doc("doc_alice_shared").update({
+      status: "REJECTED",
+      updatedAt: new Date(),
+    })
+  );
+
+  // JMB Native Storage chunked PDF up to 5 MB (40 chunks max) + jmb_vault storagePath
+  await assertSucceeds(
+    adminDb.collection("student_documents").doc("doc_alice_jmb_5mb").set({
+      studentId: "stu_alice",
+      studentUid: ALICE_UID,
+      studentName: "Alice Khan",
+      rollNumber: "JMB-101",
+      classId: "cls_1",
+      className: "Hifz A",
+      academicSession: "2026-2027",
+      categoryId: "admission_form",
+      categoryName: "Admission Form",
+      fileName: "admission_scan_multipage.pdf",
+      mimeType: "application/pdf",
+      fileSizeBytes: 3670016,
+      storageMode: "chunked_base64",
+      googleDriveFileId: "",
+      downloadUrl: "jmb://vault/student_documents/stu_alice/doc_alice_jmb_5mb",
+      storagePath: "jmb_vault/student_documents/stu_alice/admission_form/doc_alice_jmb_5mb/admission_scan_multipage.pdf",
+      inlineDataBase64: "",
+      chunkCount: 28,
+      status: "UPLOADED",
+      notes: "Scanned Admission Form",
+      rejectionReason: "",
+      allowStudentAccess: true,
+      uploadedBy: ADMIN_EMAIL,
+      reviewedBy: "",
+      reviewedAt: null,
+      versionHistory: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("student_documents").doc("doc_alice_jmb_5mb").collection("chunks").doc("chunk_27").set({
+      index: 27,
+      data: "JVBERi0xLjQK",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(adminDb.collection("student_documents").doc("doc_alice_jmb_5mb").collection("chunks").get());
+  await assertSucceeds(
+    adminDb.collection("student_documents").doc("doc_alice_jmb_5mb").collection("chunks").doc("chunk_27").delete()
+  );
+
+  // Firebase Storage document metadata (up to 15 MB) requires storagePath + downloadUrl
+  await assertSucceeds(
+    adminDb.collection("student_documents").doc("doc_alice_storage_1").set({
+      studentId: "stu_alice",
+      studentUid: ALICE_UID,
+      studentName: "Alice Khan",
+      rollNumber: "JMB-101",
+      classId: "cls_1",
+      className: "Hifz A",
+      academicSession: "2026-2027",
+      categoryId: "certificates",
+      categoryName: "Certificates",
+      fileName: "character_cert.webp",
+      mimeType: "image/webp",
+      fileSizeBytes: 5242880,
+      storageMode: "firebase_storage",
+      downloadUrl: "https://firebasestorage.googleapis.com/v0/b/demo/o/cert.webp?alt=media",
+      storagePath: "student_documents/stu_alice/certificates/doc_alice_storage_1_character_cert.webp",
+      inlineDataBase64: "",
+      chunkCount: 0,
+      status: "UPLOADED",
+      notes: "Scanned certificate",
+      rejectionReason: "",
+      allowStudentAccess: false,
+      uploadedBy: ADMIN_EMAIL,
+      reviewedBy: "",
+      reviewedAt: null,
+      versionHistory: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    adminDb.collection("student_documents").doc("doc_bad_storage_no_url").set({
+      studentId: "stu_alice",
+      studentUid: ALICE_UID,
+      studentName: "Alice Khan",
+      rollNumber: "JMB-101",
+      classId: "cls_1",
+      className: "Hifz A",
+      academicSession: "2026-2027",
+      categoryId: "certificates",
+      categoryName: "Certificates",
+      fileName: "cert.pdf",
+      mimeType: "application/pdf",
+      fileSizeBytes: 120000,
+      storageMode: "firebase_storage",
+      downloadUrl: "",
+      storagePath: "",
+      inlineDataBase64: "",
+      chunkCount: 0,
+      status: "UPLOADED",
+      notes: "",
+      rejectionReason: "",
+      allowStudentAccess: false,
+      uploadedBy: ADMIN_EMAIL,
+      reviewedBy: "",
+      reviewedAt: null,
+      versionHistory: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Google Drive document metadata (up to 15 MB) requires googleDriveFileId
+  await assertSucceeds(
+    adminDb.collection("student_documents").doc("doc_alice_drive_1").set({
+      studentId: "stu_alice",
+      studentUid: ALICE_UID,
+      studentName: "Alice Khan",
+      rollNumber: "JMB-101",
+      classId: "cls_1",
+      className: "Hifz A",
+      academicSession: "2026-2027",
+      categoryId: "certificates",
+      categoryName: "Certificates",
+      fileName: "degree_cert.pdf",
+      mimeType: "application/pdf",
+      fileSizeBytes: 10485760,
+      storageMode: "google_drive",
+      googleDriveFileId: "1AbCdEfGhIjKlMnOpQrStUvWxYz_123456",
+      downloadUrl: "https://drive.google.com/uc?id=1AbCdEfGhIjKlMnOpQrStUvWxYz_123456&export=download",
+      storagePath: "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz_123456/view",
+      inlineDataBase64: "",
+      chunkCount: 0,
+      status: "UPLOADED",
+      notes: "Saved in Google Drive",
+      rejectionReason: "",
+      allowStudentAccess: true,
+      uploadedBy: ADMIN_EMAIL,
+      reviewedBy: "",
+      reviewedAt: null,
+      versionHistory: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  // Shared Google Drive doc is readable by student
+  await assertSucceeds(aliceDb.collection("student_documents").doc("doc_alice_drive_1").get());
+});
+
+test("Urdu Date Sheets: signed-in read, admin create/update/delete, non-admin write denied", async () => {
+  const adminDb = adminCtx().firestore();
+  const aliceDb = aliceCtx().firestore();
+  const publicDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date();
+
+  await assertSucceeds(
+    adminDb.collection("date_sheets").doc("ds_2026_annual_hifz").set({
+      jamiahNameUrdu: "جامعہ محمدیہ بدریہ",
+      examType: "ANNUAL",
+      examTitleUrdu: "سالانہ امتحان",
+      academicSession: "2026-2027",
+      classId: "cls_1",
+      className: "حفظ القرآن",
+      section: "الف",
+      entries: [
+        {
+          id: "e1",
+          subjectUrdu: "القرآن الکریم / تجوید",
+          subjectArabic: "القرآن الكريم",
+          dateIso: "2026-12-21",
+          urduDayName: "پیر",
+          startTime: "09:00",
+          endTime: "12:00",
+          roomOrNote: "ہال 1",
+        },
+      ],
+      instructionsUrdu: "تمام طلبہ وقت پر حاضر ہوں۔",
+      issueDateIso: "2026-12-01",
+      authorizedSignatureTitle: "ناظم امتحانات",
+      includePrincipalSignature: true,
+      updatedBy: ADMIN_EMAIL,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(aliceDb.collection("date_sheets").doc("ds_2026_annual_hifz").get());
+  await assertSucceeds(aliceDb.collection("date_sheets").get());
+  await assertFails(publicDb.collection("date_sheets").get());
+  await assertFails(
+    aliceDb.collection("date_sheets").doc("ds_2026_annual_hifz").update({
+      examTitleUrdu: "Tampered",
+      updatedAt: new Date(),
+    })
+  );
+  await assertSucceeds(adminDb.collection("date_sheets").doc("ds_2026_annual_hifz").delete());
+});
+
+test("Student Portal Binding & Uploaded ID Cards: student data & uploaded ID cards load without any fee voucher, isolated across students", async () => {
+  const adminDb = adminCtx().firestore();
+  const aliceDb = aliceCtx().firestore();
+  const bobDb = bobCtx().firestore();
+  const now = new Date();
+  const token1 = "f1e2d3c4b5a69788796a5b4c3d2e1f00";
+  const token2 = "00112233445566778899aabbccddeeff";
+
+  // Admin registers Student 1 (Alice) and Student 2 (Bob), NO vouchers created for either
+  await assertSucceeds(
+    adminDb.collection("students").doc("stu_v10_alice").set({
+      studentUid: ALICE_UID,
+      linkedEmail: ALICE_EMAIL,
+      name: "Ayesha Siddiqua",
+      fatherName: "Muhammad Usman",
+      rollNumber: "JMB-901",
+      username: "ayesha901",
+      classId: "c1",
+      className: "Alimiyyah 1",
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("students").doc("stu_v10_bob").set({
+      studentUid: BOB_UID,
+      linkedEmail: BOB_EMAIL,
+      name: "Bilal Ahmed",
+      fatherName: "Tariq Ahmed",
+      rollNumber: "JMB-902",
+      username: "bilal902",
+      classId: "c1",
+      className: "Alimiyyah 1",
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Student user doc can bind ONLY their own verified studentId (cannot spoof another student's studentId)
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      email: ALICE_EMAIL,
+      displayName: "Ayesha",
+      role: "student",
+      studentId: "stu_v10_bob",
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      email: ALICE_EMAIL,
+      displayName: "Ayesha",
+      role: "student",
+      studentId: "stu_v10_alice",
+      rollNumber: "JMB-901",
+      username: "ayesha901",
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      email: BOB_EMAIL,
+      displayName: "Bilal",
+      role: "student",
+      studentId: "stu_v10_bob",
+      rollNumber: "JMB-902",
+      username: "bilal902",
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Admin uploads an actual custom ID card file for Alice BEFORE backfill (simulating blank studentUid on card)
+  await assertSucceeds(
+    adminDb.collection("student_id_cards").doc("card_2026_2027_stu_v10_alice").set({
+      studentId: "stu_v10_alice",
+      studentUid: "",
+      fullName: "Ayesha Siddiqua",
+      fatherName: "Muhammad Usman",
+      rollNumber: "JMB-901",
+      classId: "c1",
+      className: "Alimiyyah 1",
+      academicSession: "2026-2027",
+      photoBase64: "",
+      photoUrl: "",
+      qrToken: token1,
+      verificationUrl: `https://jamiahmuhammadiahbadaria.ai.studio/verify/${token1}`,
+      status: "ACTIVE",
+      cardType: "UPLOADED",
+      uploadedCardUrl: "https://firebasestorage.googleapis.com/v0/b/demo/o/card_alice.jpg?alt=media",
+      uploadedCardStoragePath: "student_id_cards/stu_v10_alice/card_alice.jpg",
+      uploadedCardFileName: "ayesha_id_card.jpg",
+      uploadedCardMimeType: "image/jpeg",
+      uploadedCardSizeBytes: 245000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Admin uploads an actual custom ID card PDF for Bob
+  await assertSucceeds(
+    adminDb.collection("student_id_cards").doc("card_2026_2027_stu_v10_bob").set({
+      studentId: "stu_v10_bob",
+      studentUid: BOB_UID,
+      fullName: "Bilal Ahmed",
+      fatherName: "Tariq Ahmed",
+      rollNumber: "JMB-902",
+      classId: "c1",
+      className: "Alimiyyah 1",
+      academicSession: "2026-2027",
+      photoBase64: "",
+      photoUrl: "",
+      qrToken: token2,
+      verificationUrl: `https://jamiahmuhammadiahbadaria.ai.studio/verify/${token2}`,
+      status: "ACTIVE",
+      cardType: "UPLOADED",
+      uploadedCardUrl: "https://firebasestorage.googleapis.com/v0/b/demo/o/card_bob.pdf?alt=media",
+      uploadedCardStoragePath: "student_id_cards/stu_v10_bob/card_bob.pdf",
+      uploadedCardFileName: "bilal_id_card.pdf",
+      uploadedCardMimeType: "application/pdf",
+      uploadedCardSizeBytes: 512000,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Issue a voucher ONLY for Alice (Student 1); Bob (Student 2) has ZERO vouchers
+  await assertSucceeds(
+    adminDb.collection("fees").doc("vch_alice_only").set({
+      studentId: "stu_v10_alice",
+      studentUid: ALICE_UID,
+      studentName: "Ayesha Siddiqua",
+      rollNumber: "JMB-901",
+      className: "Alimiyyah 1",
+      title: "Tuition",
+      feeType: "Tuition",
+      month: "2026-12",
+      year: "2026",
+      totalAmount: 1500,
+      paidAmount: 0,
+      pendingAmount: 1500,
+      status: "Unpaid",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // TEST B: Alice queries her uploaded ID card via BOTH studentId (even when studentUid was "") and studentUid
+  await assertSucceeds(aliceDb.collection("student_id_cards").where("studentId", "==", "stu_v10_alice").get());
+  await assertSucceeds(aliceDb.collection("student_id_cards").where("studentUid", "==", ALICE_UID).get());
+
+  // TEST A & E: Bob has ZERO vouchers, yet reads his own profile, fees (empty), attendance, and uploaded ID card
+  await assertSucceeds(bobDb.collection("students").where("studentUid", "==", BOB_UID).get());
+  await assertSucceeds(bobDb.collection("student_id_cards").where("studentId", "==", "stu_v10_bob").get());
+  await assertSucceeds(bobDb.collection("fees").where("studentId", "==", "stu_v10_bob").get());
+  await assertSucceeds(bobDb.collection("attendance").where("studentId", "==", "stu_v10_bob").get());
+
+  // Strict cross-student isolation: Alice cannot read Bob's uploaded card, nor can Bob read Alice's card or voucher
+  await assertFails(aliceDb.collection("student_id_cards").where("studentId", "==", "stu_v10_bob").get());
+  await assertFails(bobDb.collection("student_id_cards").where("studentId", "==", "stu_v10_alice").get());
+  await assertFails(bobDb.collection("fees").doc("vch_alice_only").get());
+  await assertFails(bobDb.collection("fees").where("studentId", "==", "stu_v10_alice").get());
+});
+
+test("v22 Homework/Behaviour/Cleanliness: admin create & update (including legacy doc missing createdAt)", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("classes").doc("cls_v22_1").set({
+      name: "Class A",
+      academicYear: "2026-2027",
+      updatedAt: new Date(),
+    });
+    // Legacy records without createdAt
+    await db.collection("homework_records").doc("hw_legacy_1").set({
+      studentId: "stu_v22_1",
+      studentName: "Zaid",
+      classId: "cls_v22_1",
+      className: "Class A",
+      dateIso: "2026-12-20",
+      isCompleted: true,
+      status: "COMPLETE",
+      updatedAt: new Date(),
+    });
+    await db.collection("behaviour_records").doc("beh_legacy_1").set({
+      studentId: "stu_v22_1",
+      studentName: "Zaid",
+      classId: "cls_v22_1",
+      className: "Class A",
+      dateIso: "2026-12-20",
+      rating: "NORMAL",
+      updatedAt: new Date(),
+    });
+    await db.collection("cleanliness_records").doc("cln_legacy_1").set({
+      studentId: "stu_v22_1",
+      studentName: "Zaid",
+      classId: "cls_v22_1",
+      className: "Class A",
+      dateIso: "2026-12-20",
+      rating: "NORMAL",
+      updatedAt: new Date(),
+    });
+  });
+
+  const adminDb = adminCtx().firestore();
+  const aliceDb = aliceCtx().firestore();
+
+  // Admin can update legacy docs missing createdAt while backfilling createdAt
+  await assertSucceeds(
+    adminDb.collection("homework_records").doc("hw_legacy_1").update({
+      isCompleted: false,
+      status: "PARTIAL",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("behaviour_records").doc("beh_legacy_1").update({
+      rating: "GOOD",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("cleanliness_records").doc("cln_legacy_1").update({
+      rating: "GOOD",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+  );
+
+  // Admin can create fresh homework/behaviour/cleanliness records
+  await assertSucceeds(
+    adminDb.collection("homework_records").doc("hw_new_1").set({
+      studentId: "stu_v22_1",
+      studentName: "Zaid",
+      classId: "cls_v22_1",
+      className: "Class A",
+      dateIso: "2026-12-24",
+      isCompleted: true,
+      status: "COMPLETE",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+  );
+
+  // Student cannot write homework records
+  await assertFails(
+    aliceDb.collection("homework_records").doc("hw_stu_bad").set({
+      studentId: "stu_v22_1",
+      studentName: "Alice",
+      classId: "cls_v22_1",
+      className: "Class A",
+      dateIso: "2026-12-24",
+      isCompleted: true,
+      status: "COMPLETE",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+  );
+});
+
+test("v22 Teacher class-scoping on homework records & student deletion restrictions", async () => {
+  const TEACHER_UID = "teacher_uid_v22";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(TEACHER_UID).set({
+      uid: TEACHER_UID,
+      role: "teacher",
+      isActive: true,
+      assignedClasses: ["cls_1"],
+      updatedAt: new Date(),
+    });
+    await db.collection("teachers").doc("tchr_v22").set({
+      teacherUid: TEACHER_UID,
+      name: "Ustad Tariq",
+      isActive: true,
+      assignedClasses: ["cls_1"],
+      updatedAt: new Date(),
+    });
+    await db.collection("students").doc("stu_del_1").set({
+      fullName: "Delete Target",
+      rollNumber: "10",
+      classId: "cls_1",
+      className: "Class 1",
+      studentUid: ALICE_UID,
+      username: "deletetarget",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await db.collection("account_claims").doc("deletetarget").set({
+      studentId: "stu_del_1",
+      studentUid: ALICE_UID,
+      username: "deletetarget",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await db.collection("chat_directory").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Delete Target",
+      role: "student",
+      updatedAt: new Date(),
+    });
+    await db.collection("homework_records").doc("hw_del_1").set({
+      studentId: "stu_del_1",
+      studentName: "Delete Target",
+      classId: "cls_1",
+      className: "Class 1",
+      dateIso: "2026-12-20",
+      isCompleted: true,
+      status: "COMPLETE",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  });
+
+  const teacherDb = testEnv.authenticatedContext(TEACHER_UID, {
+    email: "tariq@jmb.edu",
+    email_verified: true,
+  }).firestore();
+  const aliceDb = aliceCtx().firestore();
+  const adminDb = adminCtx().firestore();
+
+  // Teacher allowed for assigned class cls_1, denied for unassigned cls_2
+  await assertSucceeds(
+    teacherDb.collection("homework_records").doc("hw_t_ok").set({
+      studentId: "stu_del_1",
+      studentName: "Delete Target",
+      classId: "cls_1",
+      className: "Class 1",
+      dateIso: "2026-12-24",
+      isCompleted: true,
+      status: "COMPLETE",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+  );
+  await assertFails(
+    teacherDb.collection("homework_records").doc("hw_t_denied").set({
+      studentId: "stu_other",
+      studentName: "Other",
+      classId: "cls_2",
+      className: "Class 2",
+      dateIso: "2026-12-24",
+      isCompleted: true,
+      status: "COMPLETE",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+  );
+
+  // Student and teacher cannot delete students
+  await assertFails(aliceDb.collection("students").doc("stu_del_1").delete());
+  await assertFails(teacherDb.collection("students").doc("stu_del_1").delete());
+
+  // Admin can batch cascade-delete student and all related records
+  const batch = adminDb.batch();
+  batch.delete(adminDb.collection("students").doc("stu_del_1"));
+  batch.delete(adminDb.collection("account_claims").doc("deletetarget"));
+  batch.delete(adminDb.collection("chat_directory").doc(ALICE_UID));
+  batch.delete(adminDb.collection("homework_records").doc("hw_del_1"));
+  await assertSucceeds(batch.commit());
+});
+
+test("Master Upgrade v24: smart_notifications, schedules, settlements, absence_inquiries, vault, audit logs & fcm_tokens", async () => {
+  const TEACHER_UID = "teacher_v24_uid";
+  const now = new Date();
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("teachers").doc("t_v24").set({
+      teacherUid: TEACHER_UID,
+      name: "Ustad Tariq",
+      email: "tariq24@jmb.edu",
+      phone: "0300-0000000",
+      isActive: true,
+      assignedClasses: ["cls_1"],
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("users").doc(TEACHER_UID).set({
+      userId: TEACHER_UID,
+      role: "teacher",
+      teacherId: "t_v24",
+      email: "tariq24@jmb.edu",
+      displayName: "Ustad Tariq",
+      isActive: true,
+      assignedClasses: ["cls_1"],
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const adminDb = adminCtx().firestore();
+  const teacherDb = testEnv.authenticatedContext(TEACHER_UID, {
+    email: "tariq24@jmb.edu",
+    email_verified: true,
+  }).firestore();
+  const aliceDb = aliceCtx().firestore();
+
+  // Admin & teacher can create smart notifications; student cannot read/write them
+  await assertSucceeds(
+    adminDb.collection("smart_notifications").doc("n_1").set({
+      dedupeKey: "unmarked_2026-12-24_cls_1",
+      title: "ATTENDANCE NOT MARKED",
+      body: "Class 8 A attendance not marked.",
+      category: "ATTENDANCE_NOT_MARKED",
+      priority: "URGENT",
+      classId: "cls_1",
+      className: "Class 8 A",
+      dateIso: "2026-12-24",
+      isRead: false,
+      targetRole: "teacher",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(aliceDb.collection("smart_notifications").doc("n_1").get());
+  await assertSucceeds(
+    teacherDb.collection("smart_notifications").doc("n_1").update({
+      isRead: true,
+      updatedAt: now,
+    })
+  );
+
+  // Schedules: admin creates, teacher reads only
+  await assertSucceeds(
+    adminDb.collection("attendance_reminder_schedules").doc("sch_1").set({
+      title: "Morning Schedule",
+      scope: "ALL",
+      deadlineTime: "09:00",
+      reminderTimes: ["09:00", "09:30", "10:00"],
+      workingDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      holidays: [],
+      intervalMinutes: 30,
+      escalationEnabled: true,
+      escalationAfterMinutes: 45,
+      isEnabled: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(teacherDb.collection("attendance_reminder_schedules").doc("sch_1").get());
+  await assertFails(
+    teacherDb.collection("attendance_reminder_schedules").doc("sch_2").set({
+      title: "Unauthorized",
+      scope: "ALL",
+      deadlineTime: "08:00",
+      reminderTimes: ["08:00"],
+      workingDays: ["Mon"],
+      intervalMinutes: 15,
+      escalationEnabled: false,
+      escalationAfterMinutes: 30,
+      isEnabled: true,
+      updatedAt: now,
+    })
+  );
+
+  // Deadline settlement log
+  await assertSucceeds(
+    teacherDb.collection("deadline_settlements").doc("set_1").set({
+      dateIso: "2026-12-24",
+      classId: "cls_1",
+      className: "Class 8 A",
+      originalDeadline: "09:00",
+      revisedDeadline: "10:30",
+      sessionClosed: false,
+      reason: "Assembly",
+      createdAt: now,
+    })
+  );
+
+  // Absence inquiries: teacher allowed for assigned class cls_1, denied for cls_2
+  await assertSucceeds(
+    teacherDb.collection("absence_inquiries").doc("inq_1").set({
+      studentId: "stu_1",
+      studentName: "Ali Raza",
+      rollNumber: "05",
+      classId: "cls_1",
+      className: "Class 8 A",
+      absentDateIso: "2026-12-24",
+      status: "PENDING",
+      parentContacted: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    teacherDb.collection("absence_inquiries").doc("inq_2").set({
+      studentId: "stu_9",
+      studentName: "Other",
+      classId: "cls_2",
+      className: "Class 9 A",
+      absentDateIso: "2026-12-24",
+      status: "PENDING",
+      parentContacted: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Vault folders & immutable document audit logs
+  await assertSucceeds(
+    adminDb.collection("vault_folders").doc("fld_1").set({
+      name: "Fee Sheets",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    teacherDb.collection("document_audit_logs").doc("aud_1").set({
+      documentId: "doc_1",
+      fileName: "fees.xlsx",
+      action: "UPLOAD",
+      actorEmail: "tariq24@jmb.edu",
+      createdAt: now,
+    })
+  );
+  await assertFails(teacherDb.collection("document_audit_logs").doc("aud_1").get());
+  await assertFails(adminDb.collection("document_audit_logs").doc("aud_1").delete());
+
+  // FCM tokens: user can save own token only, cannot spoof another user's uid
+  await assertSucceeds(
+    aliceDb.collection("fcm_tokens").doc("tok_alice").set({
+      token: "fcm_valid_token_string_123456",
+      uid: ALICE_UID,
+      email: ALICE_EMAIL,
+      role: "student",
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("fcm_tokens").doc("tok_spoof").set({
+      token: "fcm_spoof_token_string_123456",
+      uid: TEACHER_UID,
+      email: ALICE_EMAIL,
+      role: "teacher",
+      updatedAt: now,
+    })
+  );
+
+  // Settings: storage_quota & fee_reminders
+  await assertSucceeds(
+    adminDb.collection("institute_settings").doc("storage_quota").set({
+      quotaBytes: 5 * 1024 * 1024 * 1024,
+      warn80Enabled: true,
+      warn90Enabled: true,
+      updatedBy: ADMIN_EMAIL,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("institute_settings").doc("fee_reminders").set({
+      isEnabled: true,
+      daysBeforeDue: [3, 1],
+      daysAfterDue: [1, 3, 7],
+      notifyRoles: ["admin"],
+      updatedBy: ADMIN_EMAIL,
+      updatedAt: now,
+    })
+  );
+});
+
+test("V26 Institutional Upgrade: dynamic portal feature enforcement, Muhtamim controls strictly admin-only, immutable audit logs, approvals, tasks, backup logs", async () => {
+  const adminDb = adminCtx().firestore();
+  const aliceDb = aliceCtx().firestore();
+  const now = new Date();
+  const MUHTAMIM_UID = "muhtamim_uid_v26";
+  const MUHTAMIM_EMAIL = "muhtamim@jmb.edu";
+  const FIN_UID = "finance_head_v26";
+  const FIN_EMAIL = "finhead@jmb.edu";
+
+  const muhtamimDb = testEnv.authenticatedContext(MUHTAMIM_UID, {
+    email: MUHTAMIM_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const finDb = testEnv.authenticatedContext(FIN_UID, {
+    email: FIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+
+  // Seed Muhtamim & Finance Head user profiles
+  await assertSucceeds(
+    adminDb.collection("users").doc(MUHTAMIM_UID).set({
+      userId: MUHTAMIM_UID,
+      email: MUHTAMIM_EMAIL,
+      displayName: "Maulana Muhtamim",
+      role: "muhtamim",
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("users").doc(FIN_UID).set({
+      userId: FIN_UID,
+      email: FIN_EMAIL,
+      displayName: "Finance Head",
+      role: "department_head",
+      assignedPortalIds: ["prt_finance_v26"],
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Admin seeds a fee record
+  await assertSucceeds(
+    adminDb.collection("fees").doc("fee_v26_1").set({
+      studentId: "stu_1",
+      studentUid: ALICE_UID,
+      studentName: "Alice",
+      rollNumber: "101",
+      className: "Class 8",
+      title: "Monthly Fee",
+      feeType: "Tuition",
+      month: "2026-12",
+      year: "2026",
+      totalAmount: 5000,
+      paidAmount: 2000,
+      pendingAmount: 3000,
+      status: "Partial",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 1. Dynamic Finance Portal: FEE_COLLECTION enabled -> Finance Head CAN read fees
+  await assertSucceeds(
+    adminDb.collection("management_portals").doc("prt_finance_v26").set({
+      name: "Finance Department",
+      departmentName: "Finance Department",
+      headEmails: [FIN_EMAIL],
+      headUids: [FIN_UID],
+      memberEmails: [],
+      memberUids: [],
+      enabledFeatureKeys: ["FEE_COLLECTION", "FEE_RECEIPTS"],
+      isActive: true,
+      isArchived: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(finDb.collection("fees").doc("fee_v26_1").get());
+
+  // 2. Admin disables FEE_COLLECTION & FEE_RECEIPTS -> Finance Head IMMEDIATELY DENIED by Firestore Rules
+  await assertSucceeds(
+    adminDb.collection("management_portals").doc("prt_finance_v26").update({
+      enabledFeatureKeys: [],
+      updatedAt: new Date(),
+    })
+  );
+  await assertFails(finDb.collection("fees").doc("fee_v26_1").get());
+
+  // 3. Muhtamim CAN read institutional records (students/fees/departments/audit), CANNOT read muhtamim_controls
+  await assertSucceeds(
+    adminDb.collection("muhtamim_controls").doc("ctrl_1").set({
+      email: MUHTAMIM_EMAIL,
+      displayName: "Maulana Muhtamim",
+      isEnabled: true,
+      isSuspended: false,
+      responsibilities: "Executive leadership",
+      enabledModules: ["OVERVIEW", "STUDENTS", "FINANCE"],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(muhtamimDb.collection("fees").doc("fee_v26_1").get());
+  await assertFails(muhtamimDb.collection("muhtamim_controls").doc("ctrl_1").get());
+  await assertFails(muhtamimDb.collection("muhtamim_controls").get());
+  await assertFails(aliceDb.collection("muhtamim_controls").doc("ctrl_1").get());
+
+  // 4. Immutable Audit Log: create allowed for staff, update/delete DENIED even for Admin
+  await assertSucceeds(
+    adminDb.collection("institutional_audit_logs").doc("aud_v26_1").set({
+      actorUid: ADMIN_UID,
+      actorEmail: ADMIN_EMAIL,
+      action: "CREATE_PORTAL",
+      entityType: "PORTAL",
+      entityId: "prt_finance_v26",
+      summary: "Created Finance portal",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(muhtamimDb.collection("institutional_audit_logs").doc("aud_v26_1").get());
+  await assertFails(adminDb.collection("institutional_audit_logs").doc("aud_v26_1").update({ action: "TAMPERED" }));
+  await assertFails(adminDb.collection("institutional_audit_logs").doc("aud_v26_1").delete());
+
+  // 5. Approvals & Tasks & Departments
+  await assertSucceeds(
+    adminDb.collection("departments").doc("dept_v26_1").set({
+      name: "Finance Department",
+      headEmail: FIN_EMAIL,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    finDb.collection("approval_requests").doc("apr_v26_1").set({
+      category: "EXPENSE",
+      title: "Library Books",
+      status: "PENDING",
+      requestedByUid: FIN_UID,
+      requestedByEmail: FIN_EMAIL,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    muhtamimDb.collection("approval_requests").doc("apr_v26_1").update({
+      status: "APPROVED",
+      decisionNote: "Approved by Muhtamim",
+      updatedAt: new Date(),
+    })
+  );
+  await assertSucceeds(
+    muhtamimDb.collection("institutional_tasks").doc("tsk_v26_1").set({
+      title: "Audit Q4 Fees",
+      priority: "HIGH",
+      status: "PENDING",
+      progressPercent: 0,
+      assignedToEmail: FIN_EMAIL,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(aliceDb.collection("institutional_tasks").doc("tsk_v26_1").get());
+
+  // 6. Backup logs: Admin-only, immutable
+  await assertSucceeds(
+    adminDb.collection("backup_logs").doc("bkp_v26_1").set({
+      backupType: "MANUAL_JSON_EXPORT",
+      status: "COMPLETED",
+      recordCount: 120,
+      sizeBytes: 4096,
+      createdAt: now,
+    })
+  );
+  await assertFails(muhtamimDb.collection("backup_logs").doc("bkp_v26_1").get());
+  await assertFails(adminDb.collection("backup_logs").doc("bkp_v26_1").delete());
+
+  // 7. First-time Department Head self-binding succeeds ONLY when listed in active portal
+  const NEW_DEPT_UID = "new_dept_head_uid_v26";
+  const NEW_DEPT_EMAIL = "newdept@jmb.edu";
+  const newDeptDb = testEnv.authenticatedContext(NEW_DEPT_UID, {
+    email: NEW_DEPT_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const eveDb = testEnv.authenticatedContext("eve_uid_v26", {
+    email: "eve@jmb.edu",
+    email_verified: true,
+  }).firestore();
+
+  await assertSucceeds(
+    adminDb.collection("management_portals").doc("prt_hr_v26").set({
+      name: "HR Portal",
+      departmentName: "Human Resources",
+      headEmails: [NEW_DEPT_EMAIL],
+      headUids: [],
+      memberEmails: [],
+      memberUids: [],
+      enabledFeatureKeys: ["HR"],
+      isActive: true,
+      isArchived: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Escalation to admin or binding by unassigned user fails
+  await assertFails(
+    newDeptDb.collection("users").doc(NEW_DEPT_UID).set({
+      userId: NEW_DEPT_UID,
+      email: NEW_DEPT_EMAIL,
+      displayName: "New Dept",
+      role: "admin",
+      assignedPortalIds: ["prt_hr_v26"],
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    eveDb.collection("users").doc("eve_uid_v26").set({
+      userId: "eve_uid_v26",
+      email: "eve@jmb.edu",
+      displayName: "Eve",
+      role: "department_head",
+      assignedPortalIds: ["prt_hr_v26"],
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  // Valid first-time department_head self-binding succeeds & grants HR access
+  await assertSucceeds(
+    newDeptDb.collection("users").doc(NEW_DEPT_UID).set({
+      userId: NEW_DEPT_UID,
+      email: NEW_DEPT_EMAIL,
+      displayName: "HR Head",
+      role: "department_head",
+      assignedPortalIds: ["prt_hr_v26"],
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("teachers").doc("tch_hr_v26").set({
+      name: "Ustad Tariq",
+      qualification: "Fazil",
+      subjectSpecialty: "Fiqh",
+      email: "tariq@jmb.edu",
+      assignedClasses: ["cls_1"],
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(newDeptDb.collection("teachers").doc("tch_hr_v26").get());
+  await assertFails(newDeptDb.collection("fees").doc("fee_v26_1").get());
+});
 
 

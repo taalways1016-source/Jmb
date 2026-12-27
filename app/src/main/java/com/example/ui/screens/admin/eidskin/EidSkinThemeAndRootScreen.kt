@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -266,6 +267,7 @@ fun EidSkinPortalRootScreen(
                                 previousDetailStudentId = studentId
                                 currentRoute = EidSkinSubRoute.AddOrEditSkin(studentId, null)
                             },
+                            onRefresh = { viewModel.refreshAllData() },
                         )
                     }
                     is EidSkinSubRoute.RegisteredSelect -> {
@@ -313,6 +315,7 @@ fun EidSkinPortalRootScreen(
                                 onOpenPdfPreview = { currentRoute = EidSkinSubRoute.PdfReportPreview },
                                 onOpenStudentDetail = { currentRoute = EidSkinSubRoute.StudentDetail(it) },
                                 onQuickAddSkin = { currentRoute = EidSkinSubRoute.AddOrEditSkin(it, null) },
+                                onRefresh = { viewModel.refreshAllData() },
                             )
                         } else {
                             EidSkinStudentDetailScreen(
@@ -372,6 +375,7 @@ fun EidSkinPortalRootScreen(
                             summary = summary,
                             palette = palette,
                             onBack = { currentRoute = EidSkinSubRoute.Dashboard },
+                            onRefreshData = { viewModel.refreshAllData() },
                         )
                     }
                 }
@@ -391,6 +395,7 @@ private fun EidSkinDashboardScreen(
     onOpenPdfPreview: () -> Unit,
     onOpenStudentDetail: (String) -> Unit,
     onQuickAddSkin: (String) -> Unit,
+    onRefresh: () -> Unit = {},
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var filterSource by remember { mutableStateOf("ALL") } // ALL | REGISTERED | MANUAL
@@ -466,7 +471,22 @@ private fun EidSkinDashboardScreen(
                                     )
                                 }
                             }
-                            OfficialInstituteLogo(size = 48.dp, cornerRadius = 12.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                IconButton(
+                                    onClick = onRefresh,
+                                    modifier = Modifier.testTag("eid_dashboard_refresh_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = "Refresh Eid Skin Portal",
+                                        tint = PureWhite
+                                    )
+                                }
+                                OfficialInstituteLogo(size = 48.dp, cornerRadius = 12.dp)
+                            }
                         }
 
                         Text(
@@ -531,6 +551,112 @@ private fun EidSkinDashboardScreen(
                         palette = palette,
                         modifier = Modifier.weight(1f).testTag("eid_kpi_manual_count")
                     )
+                }
+            }
+        }
+
+        // Class-wise & Skin-wise Breakdown Totals
+        if (summary.classWiseTotals.isNotEmpty() || summary.skinWiseBreakdown.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth().testTag("eid_breakdown_card"),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = palette.cardSurface),
+                    border = BorderStroke(1.dp, palette.emeraldBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (summary.skinWiseBreakdown.isNotEmpty()) {
+                            Text(
+                                text = "Skin-Wise Breakdown • کھالوں کی اقسام",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.titleText,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                summary.skinWiseBreakdown.forEach { item ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = palette.emeraldLightContainer,
+                                        border = BorderStroke(1.dp, palette.emeraldBorder)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = item.skinName,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = palette.titleText,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = palette.emeraldPrimary
+                                            ) {
+                                                Text(
+                                                    text = "${item.totalQuantity}",
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (summary.classWiseTotals.isNotEmpty()) {
+                            Text(
+                                text = "Class-Wise Totals • کلاس وار حساب",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.titleText,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                summary.classWiseTotals.forEach { cls ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = palette.creamSurface,
+                                        border = BorderStroke(1.dp, palette.emeraldPrimary.copy(alpha = 0.35f))
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text(
+                                                text = cls.className,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.mutedText,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = "${cls.totalSkins} Skins",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = palette.emeraldPrimary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1200,10 +1326,10 @@ fun EidSkinStudentPhotoThumb(
     photoBase64: String,
     photoUrl: String,
     palette: EidSkinPalette,
-    size: Dp = 52.dp,
+    size: Dp = 58.dp,
     modifier: Modifier = Modifier,
 ) {
-    val bitmap = remember(photoBase64) { ImageUtils.decodeBase64Scaled(photoBase64, maxDim = 180) }
+    val bitmap = remember(photoBase64) { ImageUtils.decodeBase64Scaled(photoBase64, maxDim = 220) }
     val initials = remember(name) {
         name.trim()
             .split(Regex("\\s+"))
@@ -1215,10 +1341,10 @@ fun EidSkinStudentPhotoThumb(
 
     Box(
         modifier = modifier
-            .size(size)
-            .clip(CircleShape)
+            .size(width = size, height = size * 1.15f)
+            .clip(RoundedCornerShape(12.dp))
             .background(palette.emeraldLightContainer)
-            .border(1.5.dp, palette.goldAccent, CircleShape),
+            .border(1.5.dp, palette.goldAccent, RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center
     ) {
         when {

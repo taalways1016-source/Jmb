@@ -71,11 +71,15 @@ import com.example.ui.components.ErrorNoticeCard
 import com.example.ui.components.LoadingCard
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.UniversalDeleteIconButton
+import com.example.ui.components.UniversalEditIconButton
 import com.example.ui.components.formatAmount
 import com.example.ui.theme.StatusLeave
 import com.example.ui.theme.StatusLeaveBg
 import com.example.ui.theme.StatusPresent
 import com.example.ui.theme.StatusPresentBg
+import com.example.ui.theme.UrduNastaliqFamily
+import com.example.ui.theme.urduAwareFontFamily
 import com.example.ui.viewmodel.UiState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -208,16 +212,14 @@ internal fun AdminExamSessionsTab(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End
                             ) {
-                                IconButton(onClick = { onEditSession(session) }) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Edit session")
-                                }
-                                IconButton(onClick = { onDeleteSession(session) }) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = "Delete session",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
+                                UniversalEditIconButton(
+                                    onClick = { onEditSession(session) },
+                                    testTag = "edit_session_btn_${session.id}"
+                                )
+                                UniversalDeleteIconButton(
+                                    onClick = { onDeleteSession(session) },
+                                    testTag = "delete_session_btn_${session.id}"
+                                )
                             }
                         }
                     }
@@ -263,7 +265,8 @@ internal fun CreateEditSessionDialog(
                 OutlinedTextField(
                     value = urduTitle,
                     onValueChange = { urduTitle = it },
-                    label = { Text("Urdu Title (e.g. سالانہ امتحان 2026)") },
+                    label = { Text("Urdu Title (e.g. سالانہ امتحان 2026)", fontFamily = UrduNastaliqFamily) },
+                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = urduAwareFontFamily(urduTitle, UrduNastaliqFamily)),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -386,7 +389,8 @@ internal fun GradingRulesDialog(
                         OutlinedTextField(
                             value = band.urduDivision,
                             onValueChange = { bands[idx] = band.copy(urduDivision = it) },
-                            label = { Text("درجہ") },
+                            label = { Text("درجہ", fontFamily = UrduNastaliqFamily) },
+                            textStyle = androidx.compose.ui.text.TextStyle(fontFamily = urduAwareFontFamily(band.urduDivision, UrduNastaliqFamily)),
                             singleLine = true,
                             modifier = Modifier.weight(1.1f)
                         )
@@ -614,7 +618,8 @@ internal fun CreateEditExamDialog(
                 OutlinedTextField(
                     value = newSubName,
                     onValueChange = { newSubName = it },
-                    label = { Text("Subject Name (e.g. Quran / قرآن مجید)") },
+                    label = { Text("Subject Name (e.g. Quran / قرآن مجید)", fontFamily = urduAwareFontFamily("قرآن مجید")) },
+                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = urduAwareFontFamily(newSubName)),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -622,6 +627,7 @@ internal fun CreateEditExamDialog(
                     value = newSubUrduName,
                     onValueChange = { newSubUrduName = it },
                     label = { Text("Urdu Subject Title (for Result Card)") },
+                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = urduAwareFontFamily(newSubUrduName, UrduNastaliqFamily)),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -762,7 +768,8 @@ internal fun QuickExamStudentDialog(
                 OutlinedTextField(
                     value = district,
                     onValueChange = { district = it },
-                    label = { Text("District / ضلع") },
+                    label = { Text("District / ضلع", fontFamily = urduAwareFontFamily("ضلع")) },
+                    textStyle = androidx.compose.ui.text.TextStyle(fontFamily = urduAwareFontFamily(district)),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
