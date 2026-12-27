@@ -1,0 +1,172 @@
+name: Build & Release Installable Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK (API 36.1)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools build-tools;36.0.0 platforms;android-36.1 platforms;android-36"
+
+      - name: Export ANDROID_SDK_ROOT
+        run: |
+          SDK_PATH="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "ANDROID_SDK_ROOT=$SDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_PATH" >> "$GITHUB_ENV"
+
+      - name: Setup Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Read app version from app/build.gradle.kts
+        id: version
+        run: |
+          VER_NAME="$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')"
+          VER_CODE="$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/[^0-9]*([0-9]+).*/\1/')"
+          echo "version_name=${VER_NAME:-27}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VER_CODE:-27}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=Jamiah_Muhammadia_Badaria_v${VER_NAME:-27}.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare signing keystores
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -eu
+          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+            echo "Restored debug.keystore from debug.keystore.base64"
+          fi
+
+          # Generate a temporary keystore solely so Gradle's release signingConfig (alias "upload") completes;
+          # ansu/sign_and_verify_apk.sh strips it and applies the real final v2+v3 signature afterwards.
+          keytool -genkeypair -noprompt \
+            -keystore "$RUNNER_TEMP/temp-upload.jks" -storetype JKS \
+            -storepass jmbtemp123 -keypass jmbtemp123 \
+            -alias upload -keyalg RSA -keysize 2048 -validity 30 \
+            -dname "CN=BuildTemp, O=JMB, C=PK"
+
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -n "${SECRET_STORE_PASSWORD:-}" ] && [ -n "${SECRET_KEY_ALIAS:-}" ] && [ -n "${SECRET_KEY_PASSWORD:-}" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release-upload.jks"
+            echo "FINAL_KS_PATH=$RUNNER_TEMP/release-upload.jks" >> "$GITHUB_ENV"
+            echo "FINAL_KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "FINAL_STORE_PASS=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "FINAL_KEY_PASS=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Using custom GitHub Secrets keystore for final signing."
+          else
+            echo "FINAL_KS_PATH=$PWD/debug.keystore" >> "$GITHUB_ENV"
+            echo "FINAL_KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
+            echo "FINAL_STORE_PASS=android" >> "$GITHUB_ENV"
+            echo "FINAL_KEY_PASS=android" >> "$GITHUB_ENV"
+            echo "Using project debug.keystore (SHA-1 matching google-services.json) for final signing."
+          fi
+
+      - name: Build release APK with Gradle
+        run: |
+          set -eu
+          chmod +x gradlew ansu/sign_and_verify_apk.sh
+          KEYSTORE_PATH="$RUNNER_TEMP/temp-upload.jks" \
+          STORE_PASSWORD="jmbtemp123" \
+          KEY_PASSWORD="jmbtemp123" \
+          ./gradlew :app:assembleRelease -x lintVitalAnalyzeRelease --no-configuration-cache --console=plain
+
+      - name: Strip, align (4-byte + 16 KB), sign (v2+v3), and verify APK
+        run: |
+          set -eu
+          mkdir -p dist
+          OUT_APK="dist/${{ steps.version.outputs.apk_name }}"
+          KEYSTORE_PATH="$FINAL_KS_PATH" \
+          KEY_ALIAS="$FINAL_KEY_ALIAS" \
+          STORE_PASSWORD="$FINAL_STORE_PASS" \
+          KEY_PASSWORD="$FINAL_KEY_PASS" \
+          ./ansu/sign_and_verify_apk.sh app/build/outputs/apk/release/app-release.apk "$OUT_APK"
+
+          sha256sum "$OUT_APK" > "$OUT_APK.sha256"
+          rm -f "$RUNNER_TEMP/temp-upload.jks" "$RUNNER_TEMP/release-upload.jks"
+
+      - name: Deep binary APK integrity check
+        run: |
+          python3 - "dist/${{ steps.version.outputs.apk_name }}" <<'PY'
+          import os, struct, sys, zipfile
+
+          path = sys.argv[1]
+          raw_size = os.path.getsize(path)
+          assert raw_size > 1_000_000, f"APK unexpectedly small: {raw_size}"
+          with open(path, "rb") as f:
+              assert f.read(4) == b"PK\x03\x04", "Bad ZIP magic"
+              f.seek(max(0, raw_size - 22))
+              tail = f.read()
+              eocd = tail.find(b"PK\x05\x06")
+              assert eocd != -1, "Missing EOCD"
+              cd_offset = struct.unpack_from("<I", tail, eocd + 16)[0]
+              f.seek(cd_offset - 16)
+              assert f.read(16) == b"APK Sig Block 42", "Missing APK Sig Block 42"
+
+          with zipfile.ZipFile(path, "r") as z:
+              assert z.testzip() is None, "Corrupt ZIP entry"
+              names = z.namelist()
+              assert len(names) == len(set(names)), "Duplicate entries"
+              assert z.read("AndroidManifest.xml")[:4] == b"\x03\x00\x08\x00", "Invalid AndroidManifest.xml"
+              arsc_info = z.getinfo("resources.arsc")
+              assert arsc_info.compress_type == 0, "resources.arsc must be uncompressed"
+              dex_files = sorted(n for n in names if n.startswith("classes") and n.endswith(".dex"))
+              assert dex_files, "Missing DEX files"
+              for d in dex_files:
+                  data = z.read(d)
+                  assert data[:4] == b"dex\n", f"Bad dex magic in {d}"
+                  assert struct.unpack_from("<I", data, 32)[0] == len(data), f"DEX size mismatch in {d}"
+              font = z.getinfo("assets/fonts/JameelNooriNastaleeq.ttf")
+              print(f"VERIFIED: {path} ({raw_size} bytes, {len(dex_files)} dex, font={font.file_size} bytes)")
+          PY
+
+      - name: Upload APK as GitHub Actions Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Jamiah-Muhammadia-Badaria-v${{ steps.version.outputs.version_name }}-APK
+          path: |
+            dist/${{ steps.version.outputs.apk_name }}
+            dist/${{ steps.version.outputs.apk_name }}.sha256
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version_name }}
+          name: Jamiah Muhammadia Badaria v${{ steps.version.outputs.version_name }}
+          body: |
+            Automated clean v2+v3 signed Android APK build for **Jamiah Muhammadia Badaria**.
+
+            - **Package:** `com.aistudio.jamiahbadaria.kqmxzt`
+            - **Version:** `${{ steps.version.outputs.version_name }}` (`versionCode ${{ steps.version.outputs.version_code }}`)
+            - **Checks passed:** ZIP integrity, 4-byte & 16 KB `zipalign`, `apksigner` v2+v3, `AndroidManifest.xml`, `resources.arsc`, all DEX headers, and `JameelNooriNastaleeq.ttf`.
+            - **Install tip:** Uninstall any older app signed with a different key first, enable *Install unknown apps*, and tap *More details → Install anyway* if Play Protect warns about the debug signing key.
+          files: |
+            dist/${{ steps.version.outputs.apk_name }}
+            dist/${{ steps.version.outputs.apk_name }}.sha256
+          make_latest: "true"
